@@ -1,0 +1,2 @@
+cn.heartisland.common.web.config.CommonWebAutoConfiguration
+cn.heartisland.common.web.config.OpenApiAutoConfiguration

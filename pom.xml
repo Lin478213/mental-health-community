@@ -23,6 +23,7 @@
         <module>backend/common/common-core</module>
         <module>backend/common/common-persistence</module>
         <module>backend/common/common-log</module>
+        <module>backend/common/common-web</module>
     </modules>
 
     <!--

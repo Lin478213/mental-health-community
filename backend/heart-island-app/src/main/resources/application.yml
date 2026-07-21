@@ -15,6 +15,9 @@ heart-island:
   environment: ${APP_ENVIRONMENT:local}
   storage-root: ${STORAGE_ROOT:./data/storage}
   allowed-origins: ${ALLOWED_ORIGINS:http://localhost:5173}
+  web:
+    allowed-origins: ${ALLOWED_ORIGINS:http://localhost:5173}
+    max-request-body-size: ${MAX_REQUEST_BODY_SIZE:96MB}
 
 management:
   endpoint:

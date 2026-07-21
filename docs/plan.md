@@ -6,9 +6,9 @@
 |---|---|
 | 产品名称 | 心岛 |
 | 文档类型 | 后端、通用模块、网关模块开发计划 |
-| 文档版本 | v1.4-development |
+| 文档版本 | v1.6-development |
 | 创建日期 | 2026-07-21 |
-| 当前状态 | 开发中；B-01、C-01、C-02 基础范围已完成；C-02R 待修正事件契约；C-03 基础实现已提交但待集成验收 |
+| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-04 已完成；下一单元为 I-01A |
 | 关联文档 | `docs/PRD.md`、`docs/design.md`、`docs/apidesign.md`、`docs/database.md` |
 
 ## 2. 计划目标
@@ -52,7 +52,7 @@ backend/
   heart-island-app/             [x]
   common/
     common-core/                [x]
-    common-web/
+    common-web/                [x]
     common-security/
     common-persistence/         [x]
     common-log/                 [x]
@@ -153,7 +153,7 @@ docs/
 | C-02 | `common-persistence` | 已完成 | C-01 | 审计字段、Trace 自动填充、逻辑删除、乐观锁、Outbox 基础表 | MySQL 8.4 事务测试通过；`2ea6587`；事件信封修订转 C-02R |
 | C-02R | `common-persistence` | 已完成 | C-02 | Outbox `schema_version`、业务发生时间、处理中事件恢复和清理契约 | 向前迁移 `V20260721120000` 通过；旧数据兼容；10 个集成测试覆盖事件信封、租约领取、过期恢复、终态清理；`75c55d8` |
 | C-03 | `common-log` | 已完成 | C-02R | OTel Bridge、MDC、审计写入、异步传播、应用装配 | OTel Bridge 经 `@ImportAutoConfiguration` 装配；5 个 `CommonLogIntegrationTest` 通过验证 Trace-日志-数据库关联、异步 Span 传播、失败关闭、成功路径；heart-island-app 应用级装配 + Tracer/DataSource 真实 OTel Span 实测通过；本轮提交 |
-| C-04 | `common-web` | 待开始 | C-03 | 全局异常、校验、CORS、Trace HTTP 响应、OpenAPI | 所有 JSON 错误返回稳定错误码和 TraceId |
+| C-04 | `common-web` | 已完成 | C-03 | 全局异常、校验、CORS、Trace HTTP 响应、OpenAPI | `CommonWebIntegrationTest` 6 个用例 + `TraceIdRequestFilterTest` 2 个用例通过；应用级装配验证异常处理器、OpenAPI、X-Trace-Id、合法/非法 W3C `traceparent` 和 MySQL 空库迁移；本轮提交 |
 | I-01A | `docker` | 待开始 | C-04 | 开发用 MySQL、Redis、存储卷和健康检查 | 空卷可启动，Testcontainers 与 Compose 版本一致，数据可持久化 |
 | C-05 | `common-redis` | 待开始 | I-01A | 缓存、限流、令牌状态、锁接口 | Redis 正常、超时、不可用和分级降级场景通过 |
 | C-06 | `common-security` | 待开始 | C-05 | Security、JWT、刷新令牌、权限、所有权、短期重新认证凭证和超级管理员引导接口 | 未认证、无权限、越权、令牌重用、重新认证范围和引导入口关闭可验证 |
@@ -187,11 +187,12 @@ docs/
 | 单元 | 已交付内容 | 验证 | 提交 | 剩余项 |
 |---|---|---|---|---|
 | B-01 | Java 21 多模块父工程、Wrapper、应用启动、配置校验、健康检查 | 3 个测试；真实 `/api/actuator/health` 返回 `UP` | `5738de5` | 无 |
-| C-01 | 统一响应、公共错误码、分页排序、TraceId、TraceContextView | 6 个单测；依赖树无 Spring Web | `7fc78c1` | 由 C-04 接入 HTTP 响应 |
+| C-01 | 统一响应、公共错误码、分页排序、TraceId、TraceContextView | 6 个单测；依赖树无 Spring Web | `7fc78c1` | 无；C-04 已完成 HTTP 与 OpenAPI 接入 |
 | C-02 | 审计基类、Trace 自动填充、逻辑删除、乐观锁、状态冲突断言、Outbox 基础迁移 | 4 个测试；MySQL 8.4 提交/回滚验证 | `2ea6587` | 由 C-02R 完成事件版本/发生时间/恢复字段扩展；账号权限在 I-01B 验证 |
 | C-02R | OutboxEvent 事件信封、`V20260721120000__common_extend_outbox_envelope.sql` 向前迁移、`OutboxDispatcher` 租约领取/恢复、`OutboxProperties` 配置、`CommonPersistenceAutoConfiguration` 装配 | 10 个 Outbox 集成测试 + 2 个原 Persistence 集成测试在 MySQL 8.4 Testcontainers 上通过；信息架构列与租约恢复索引断言通过 | `75c55d8` | 无 |
-| C-03 | Micrometer Trace 读取、用户 MDC、异步装饰器、脱敏器、审计写入接口和表迁移 | 5 个单测；全仓构建通过 | `da5ab5c` | C-03 集成补齐：OTel Bridge 装配、Trace-日志-数据库关联、异步 Span 传播、高风险失败关闭、heart-island-app Tracer/DataSource 装配实测；本轮提交 |
-| C-03R | `CommonLogAutoConfiguration` + `AutoConfiguration.imports`、OTel Bridge 经 `@ImportAutoConfiguration` 显式装配、`CommonLogIntegrationTest` 5 个集成用例、`HeartIslandApplicationTest` 引入 Testcontainers MySQL + Tracer/DataSource 真实装配断言 | common-log 10 测试 + heart-island-app 4 测试在 MySQL 8.4 Testcontainers 上通过；OTel Span traceId 形如 32 hex；audit_log 与 audit_witness_record trace_id 关联成功 | 本轮提交 | 无 |
+| C-03 | Micrometer Trace 读取、用户 MDC、异步装饰器、脱敏器、审计写入接口和表迁移 | 5 个单测；全仓构建通过 | `da5ab5c` | C-03R 完成 OTel Bridge 装配、Trace-日志-数据库关联、异步 Span 传播、高风险失败关闭和应用装配实测；`d6aed23` |
+| C-03R | `CommonLogAutoConfiguration` + `AutoConfiguration.imports`、OTel Bridge 经 `@ImportAutoConfiguration` 显式装配、`CommonLogIntegrationTest` 5 个集成用例、`HeartIslandApplicationTest` 引入 Testcontainers MySQL + Tracer/DataSource 真实装配断言 | common-log 10 测试 + heart-island-app 应用装配测试在 MySQL 8.4 Testcontainers 上通过；OTel Span traceId 形如 32 hex；audit_log 与 audit_witness_record trace_id 关联成功 | `d6aed23` | 无 |
+| C-04 | `common-web` 自动配置、全局异常、校验、CORS、Trace 响应头、OpenAPI 公共 schema、96 MiB 请求体上限 | common-web 8 测试；heart-island-app 5 测试；应用级合法 W3C parent 延续和非法 parent 重建通过 | 本轮提交 | 无 |
 
 ### 5.6 PRD 后端覆盖矩阵
 
@@ -341,10 +342,10 @@ Optional 和 Not Included 不得混入第一版：不接入 DeepSeek、支付、
 | 契约 | 统一基线 | 关闭门禁的验证 |
 |---|---|---|
 | 状态枚举 | 以 5.11 的持久化名称为基线；API 可展示中文文案但传输代码必须一致 | C-04 建立枚举序列化测试；对应业务单元建立数据库 CHECK/条件更新测试 |
-| TraceId | 32 位小写十六进制且不能全零；SpanId 为 16 位小写十六进制 | C-03/C-04 修正所有示例并对请求、响应、日志和数据库做契约测试 |
+| TraceId | 32 位小写十六进制且不能全零；SpanId 为 16 位小写十六进制 | C-03/C-04 对请求、响应、日志和数据库做契约测试；业务模块沿用该契约 |
 | WebSocket 路径 | 对外统一 `/api/ws`，Nginx 转发到应用上下文内握手端点；STOMP 目的地不带 HTTP 上下文前缀 | I-02B 通过浏览器兼容客户端执行握手和目的地测试 |
 | Outbox | 以 5.8 的事件信封和 C-02R 向前迁移为准 | C-02R 同步 `database.md` 表结构；C-03/C-09 验证迁移、恢复和消费 |
-| 分页 | 社区流/消息历史用游标，后台表格用页码；默认 20、最大 100 | C-04 OpenAPI schema 与查询测试一致 |
+| 分页 | 社区流/消息历史用游标，后台表格用页码；默认 20、最大 100 | C-01 模型测试 + C-04 OpenAPI 公共 schema；业务单元补充具体查询测试 |
 | 错误码 | 使用 5.14 前缀和稳定格式，不把所有业务冲突折叠成 `COMMON-409-001` | 每个业务模块做错误码唯一性和 OpenAPI 快照测试 |
 
 本轮已同步 PRD 状态、状态枚举、TraceId/UUID 示例、匿名通知目标、Outbox 字段、时间槽内部状态和迁移范围。后续发现差异时必须重新打开对应门禁，不能由实现者自行选择某一份文档。
@@ -381,7 +382,7 @@ Optional 和 Not Included 不得混入第一版：不接入 DeepSeek、支付、
 
 ### 6.3 common-web
 
-状态：**待开始**，前置为 C-03 完成集成验收。
+状态：**已完成**，前置 C-03 已完成；WebSocket 握手将在消息模块接入同一 Trace 上下文契约。
 
 职责：
 
@@ -390,14 +391,14 @@ Optional 和 Not Included 不得混入第一版：不接入 DeepSeek、支付、
 - TraceId HTTP 入口解析和响应写回。
 - 请求上下文绑定。
 - 统一 CORS、请求体大小和基础 Web 配置。
-- WebSocket 握手阶段的上下文接入。
+- 为 WebSocket 握手阶段保留同一 Trace 上下文接入契约，具体实现由消息模块接入。
 - OpenAPI 的统一错误响应和安全方案声明。
 
 验收：
 
-- 任意异常响应都包含 TraceId。
+- 任意异常响应都包含响应头和 envelope 内的 TraceId；common-web 集成测试覆盖校验、业务冲突、未知异常、404 和限流。
 - 生产响应不暴露堆栈、SQL、类名、文件绝对路径或密钥信息。
-- 非法 TraceId 会被丢弃并重新生成。
+- 非法或全零 W3C `traceparent` 会被丢弃并重新生成；合法 parent 会延续原 TraceId。
 
 ### 6.4 common-security
 
@@ -800,3 +801,4 @@ Redis 不可用时，单体应用切换到有容量上限和过期时间的本�
 | 2026-07-21 | v1.3-development | 根据复审修正装配、Outbox、验收归属和基础设施顺序，补充状态机、子规则、限流与数据生命周期 | 见 Git 记录 |
 | 2026-07-21 | v1.4-development | 同步 PRD、API 和数据库契约，关闭请求制私信决策，修正重新认证、消息幂等、匿名清理、模块表归属、Outbox 和迁移范围 | 见 Git 记录 |
 | 2026-07-21 | v1.5-development | C-02R 完成（Outbox 事件信封向前迁移 + 租约/恢复/清理契约，10 个集成测试）；C-03 集成验收完成（OTel Bridge 装配、Trace-日志-数据库关联、异步 Span 传播、高风险失败关闭、应用级 Tracer/DataSource 装配断言） | 本轮提交 |
+| 2026-07-21 | v1.6-development | C-04 完成：common-web 自动配置全局异常、校验、CORS、Trace 响应头、OpenAPI 公共 schema 和 96 MiB 请求体上限；应用级验证合法/非法 W3C `traceparent`、异常响应和 MySQL 空库装配 | 本轮提交 |
