@@ -6,9 +6,9 @@
 |---|---|
 | 产品名称 | 心岛 |
 | 文档类型 | 后端、通用模块、网关模块开发计划 |
-| 文档版本 | v1.6-development |
+| 文档版本 | v1.7-development |
 | 创建日期 | 2026-07-21 |
-| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-04 已完成；下一单元为 I-01A |
+| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A 已完成；下一单元为 C-05 |
 | 关联文档 | `docs/PRD.md`、`docs/design.md`、`docs/apidesign.md`、`docs/database.md` |
 
 ## 2. 计划目标
@@ -73,9 +73,9 @@ gateway/
   nginx.conf
   conf.d/
 
-docker/
-  mysql/
-  redis/
+docker/                         [x]
+  mysql/                       [x]
+  redis/                       [x]
 
 docs/
   PRD.md
@@ -154,7 +154,7 @@ docs/
 | C-02R | `common-persistence` | 已完成 | C-02 | Outbox `schema_version`、业务发生时间、处理中事件恢复和清理契约 | 向前迁移 `V20260721120000` 通过；旧数据兼容；10 个集成测试覆盖事件信封、租约领取、过期恢复、终态清理；`75c55d8` |
 | C-03 | `common-log` | 已完成 | C-02R | OTel Bridge、MDC、审计写入、异步传播、应用装配 | OTel Bridge 经 `@ImportAutoConfiguration` 装配；5 个 `CommonLogIntegrationTest` 通过验证 Trace-日志-数据库关联、异步 Span 传播、失败关闭、成功路径；heart-island-app 应用级装配 + Tracer/DataSource 真实 OTel Span 实测通过；本轮提交 |
 | C-04 | `common-web` | 已完成 | C-03 | 全局异常、校验、CORS、Trace HTTP 响应、OpenAPI | `CommonWebIntegrationTest` 6 个用例 + `TraceIdRequestFilterTest` 2 个用例通过；应用级装配验证异常处理器、OpenAPI、X-Trace-Id、合法/非法 W3C `traceparent` 和 MySQL 空库迁移；`46669e0` |
-| I-01A | `docker` | 待开始 | C-04 | 开发用 MySQL、Redis、存储卷和健康检查 | 空卷可启动，Testcontainers 与 Compose 版本一致，数据可持久化 |
+| I-01A | `docker` | 已完成 | C-04 | 开发用 MySQL、Redis、存储卷和健康检查 | `docker compose config` 解析正确；空卷 `up -d` 后 mysql 与 redis 在 `start_period` 内 healthy；镜像 `mysql:8.4.5` 与 `MySQLContainer("mysql:8.4.5")` 一致；restart 后 MySQL 与 Redis 数据仍在；`docker compose down -v` 彻底清理；本轮提交 |
 | C-05 | `common-redis` | 待开始 | I-01A | 缓存、限流、令牌状态、锁接口 | Redis 正常、超时、不可用和分级降级场景通过 |
 | C-06 | `common-security` | 待开始 | C-05 | Security、JWT、刷新令牌、权限、所有权、短期重新认证凭证和超级管理员引导接口 | 未认证、无权限、越权、令牌重用、重新认证范围和引导入口关闭可验证 |
 | I-02A | `gateway` | 待开始 | C-06 | HTTP/API 代理、粗限流、Trace 透传和安全头 | `nginx -t`、HTTP 代理、限流和安全头测试通过 |
@@ -193,6 +193,7 @@ docs/
 | C-03 | Micrometer Trace 读取、用户 MDC、异步装饰器、脱敏器、审计写入接口和表迁移 | 5 个单测；全仓构建通过 | `da5ab5c` | C-03R 完成 OTel Bridge 装配、Trace-日志-数据库关联、异步 Span 传播、高风险失败关闭和应用装配实测；`d6aed23` |
 | C-03R | `CommonLogAutoConfiguration` + `AutoConfiguration.imports`、OTel Bridge 经 `@ImportAutoConfiguration` 显式装配、`CommonLogIntegrationTest` 5 个集成用例、`HeartIslandApplicationTest` 引入 Testcontainers MySQL + Tracer/DataSource 真实装配断言 | common-log 10 测试 + heart-island-app 应用装配测试在 MySQL 8.4 Testcontainers 上通过；OTel Span traceId 形如 32 hex；audit_log 与 audit_witness_record trace_id 关联成功 | `d6aed23` | 无 |
 | C-04 | `common-web` 自动配置、全局异常、校验、CORS、Trace 响应头、OpenAPI 公共 schema、96 MiB 请求体上限 | common-web 8 测试；heart-island-app 5 测试；应用级合法 W3C parent 延续和非法 parent 重建通过 | `46669e0` | 无 |
+| I-01A | `docker-compose.yml`（MySQL 8.4.5 + Redis 7-alpine + 命名卷 + 健康检查）、`docker/{mysql,redis}` 配置目录、`.env.example`、`docker/README.md` 镜像版本与 Testcontainers 对齐说明、`docker/mysql/init/README.md` 占位（I-01B 落迁移账号 SQL） | `docker compose config` 解析正确；空卷 `up -d` 后 mysql/redis 健康；MySQL 镜像 `mysql:8.4.5` 与 Testcontainers 一致；`@@time_zone=+00:00`、`@@character_set_server=utf8mb4`、`@@collation_server=utf8mb4_0900_ai_ci`、`@@sql_mode=STRICT_TRANS_TABLES,...`；`docker compose restart mysql/redis` 后写入数据仍在；`down -v` 后卷被清理 | 本轮提交 | I-01B 时引入独立迁移账号、受限运行账号、Secret 与一次性迁移容器 |
 
 ### 5.6 PRD 后端覆盖矩阵
 
@@ -802,3 +803,4 @@ Redis 不可用时，单体应用切换到有容量上限和过期时间的本�
 | 2026-07-21 | v1.4-development | 同步 PRD、API 和数据库契约，关闭请求制私信决策，修正重新认证、消息幂等、匿名清理、模块表归属、Outbox 和迁移范围 | 见 Git 记录 |
 | 2026-07-21 | v1.5-development | C-02R 完成（Outbox 事件信封向前迁移 + 租约/恢复/清理契约，10 个集成测试）；C-03 集成验收完成（OTel Bridge 装配、Trace-日志-数据库关联、异步 Span 传播、高风险失败关闭、应用级 Tracer/DataSource 装配断言） | 本轮提交 |
 | 2026-07-21 | v1.6-development | C-04 完成：common-web 自动配置全局异常、校验、CORS、Trace 响应头、OpenAPI 公共 schema 和 96 MiB 请求体上限；应用级验证合法/非法 W3C `traceparent`、异常响应和 MySQL 空库装配 | `46669e0` |
+| 2026-07-21 | v1.7-development | 跨文档基线同步 PRD/apidesign 到 v1.2-development（请求制私信、内部 `CLOSED` 槽位、`STORAGE_ROOT`、超管重新认证、匿名清理、big-int-as-string、稳定错误码、审计主体匿名化），关闭 5.16 同步门禁；I-01A 完成：`docker-compose.yml`、`.env.example`、`docker/{mysql,redis}` 配置、健康检查与镜像版本对齐 Testcontainers `mysql:8.4.5`，restart 后 MySQL/Redis 数据持久化通过 | `781a8c6` 文档基线；本轮提交 I-01A |

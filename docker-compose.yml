@@ -1,0 +1,88 @@
+# 心岛本地开发基础设施编排（I-01A 范围）
+# 只编排 MySQL、Redis 与存储卷；
+# - 后端容器与构建镜像归 C-10 与 Q-01；
+# - 迁移账号 / 受限运行账号 / Secret 与一次性迁移容器归 I-01B；
+# - Nginx 网关归 I-02A/I-02B。
+# 启动后 docker compose ps 应显示 mysql、redis 两个服务都 healthy。
+
+name: heart-island-dev
+
+services:
+  mysql:
+    image: mysql:${MYSQL_VERSION:-8.4.5}
+    # 与 backend/.../MySQLContainer("mysql:8.4.5") 保持一致（plan §5.4 I-01A 验收点）。
+    container_name: heart-island-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-heart_island}
+      MYSQL_USER: ${MYSQL_USER:-heart_island_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-heart_island_app_dev_pw}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-heart_island_root_dev_pw}
+      TZ: UTC
+    # 应用级账号 heart_island_app 仅 dev 拥有全部权限，I-01B 会通过独立迁移容器调成受限权限。
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+      - --sql-mode=STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION
+      - --wait-timeout=28800
+      - --interactive-timeout=28800
+      - --max-connections=200
+      # lower_case_table_names=0 是 MySQL 8 默认且只能在初始化时设置；
+      # Flyway 行为要求 case-sensitive 命名，不要在 cnf 中尝试显式覆盖。
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./docker/mysql/conf.d:/etc/mysql/conf.d:ro
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks:
+      - heart-island-net
+
+  redis:
+    image: redis:${REDIS_VERSION:-7-alpine}
+    container_name: heart-island-redis
+    restart: unless-stopped
+    # requirepass 由命令行注入；conf 文件不写密码，.env 是唯一来源。
+    command:
+      - "redis-server"
+      - "/usr/local/etc/redis/redis.conf"
+      - "--requirepass"
+      - "${REDIS_PASSWORD:-heart_island_redis_dev_pw}"
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+      - ./docker/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    healthcheck:
+      # 通过 REDISCLI_AUTH 把密码传给 redis-cli，避免命令行参数泄露在进程列表。
+      test:
+        - "CMD-SHELL"
+        - "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli -h 127.0.0.1 -p 6379 ping | grep -q PONG"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-heart_island_redis_dev_pw}
+    networks:
+      - heart-island-net
+
+volumes:
+  mysql-data:
+    name: heart-island-dev-mysql-data
+  redis-data:
+    name: heart-island-dev-redis-data
+
+networks:
+  heart-island-net:
+    name: heart-island-dev-net
+    driver: bridge

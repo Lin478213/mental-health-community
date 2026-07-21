@@ -1,0 +1,33 @@
+# MySQL 开发配置（docker 挂载到 /etc/mysql/conf.d/）
+# 只包含版本无关的稳定运行参数，不替代 I-01B 的迁移/运行账号权限隔离。
+
+[mysqld]
+# 统一 UTF-8：utf8mb4 才能存储 4 字节 emoji 与全字符集。
+character-set-server=utf8mb4
+collation-server=utf8mb4_0900_ai_ci
+
+# 时区：服务端时间统一按 UTC 持久化（PRD §8、plan §9）。time_zone=SYSTEM+system_time_zone
+# 会让 DATETIME 字段出现时区相关行为，这里强制 UTC 减少跨容器偏差。
+default-time-zone='+00:00'
+
+# 开发用连接：放宽超时，避免 IDE/调试连接被频繁踢出。
+wait_timeout=28800
+interactive_timeout=28800
+max_connections=200
+
+# 与 Flyway 行为对齐：保留迁移历史表的 case-sensitive 名称。lower_case_table_names=1
+# 会改写表名，破坏 Flyway 校验和比对；MySQL 8 初始化时锁定该值，必须是 0。
+lower_case_table_names=0
+
+# SQL 模式保持严格，备受回顾的事务行为。
+sql_mode=STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION
+
+# Windows 主机 bind mount 在 MySQL 8.x 上被视为 "world-writable" 并被安全机制忽略。
+# 真正生效的参数目前通过 docker-compose.yml 的 `command:` 显式传入。
+# 因此本文件作为与运维交付/迁移容器（I-01B）参数对齐的参考，linux 容器下挂载此文件仍可生效（I-01B 会改用 named volume 或镜像内嵌）。
+
+[client]
+default-character-set=utf8mb4
+
+[mysql]
+default-character-set=utf8mb4
