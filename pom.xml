@@ -21,6 +21,7 @@
     <modules>
         <module>backend/heart-island-app</module>
         <module>backend/common/common-core</module>
+        <module>backend/common/common-persistence</module>
     </modules>
 
     <properties>
@@ -32,9 +33,10 @@
         <!-- Versions shared by later modules are locked here by B-01. -->
         <mybatis-plus.version>3.5.12</mybatis-plus.version>
         <springdoc.version>2.8.9</springdoc.version>
-        <testcontainers.version>1.21.3</testcontainers.version>
+        <testcontainers.version>2.0.2</testcontainers.version>
         <archunit.version>1.4.1</archunit.version>
         <jjwt.version>0.12.6</jjwt.version>
+        <flyway.version>11.20.3</flyway.version>
     </properties>
 
     <dependencyManagement>

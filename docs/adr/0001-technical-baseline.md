@@ -15,7 +15,7 @@ The first release is a modular monolith with a Vue client, an Nginx entry point,
 - MyBatis-Plus 3.5.12 and Flyway with MySQL 8.x.
 - Redis 7.x for cache and short-lived state, never as the source of appointment correctness.
 - Spring Boot Actuator, Micrometer Tracing, and the OpenTelemetry bridge using W3C Trace Context.
-- JUnit 5, Spring Boot Test, Testcontainers 1.21.3, and ArchUnit 1.4.1.
+- JUnit 5, Spring Boot Test, Testcontainers 2.0.2, and ArchUnit 1.4.1. See ADR 0002.
 - Local mounted file storage behind an application-owned abstraction.
 - Docker Compose for local deployment and Nginx as the only public entry point.
 

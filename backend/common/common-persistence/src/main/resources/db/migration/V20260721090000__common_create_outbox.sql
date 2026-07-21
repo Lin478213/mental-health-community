@@ -1,0 +1,22 @@
+CREATE TABLE outbox_event (
+    event_id CHAR(36) NOT NULL,
+    event_key VARCHAR(128) NOT NULL,
+    event_type VARCHAR(100) NOT NULL,
+    aggregate_type VARCHAR(64) NOT NULL,
+    aggregate_id VARCHAR(64) NOT NULL,
+    recipient_id BIGINT NULL,
+    payload_json JSON NOT NULL,
+    traceparent CHAR(55) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+    attempts INT NOT NULL DEFAULT 0,
+    next_attempt_at TIMESTAMP(6) NOT NULL,
+    created_at TIMESTAMP(6) NOT NULL,
+    published_at TIMESTAMP(6) NULL,
+    last_error_code VARCHAR(64) NULL,
+    last_error_trace_id CHAR(32) NULL,
+    PRIMARY KEY (event_id),
+    UNIQUE KEY uk_outbox_event_key (event_key),
+    KEY idx_outbox_dispatch (status, next_attempt_at, event_id),
+    CONSTRAINT chk_outbox_attempts CHECK (attempts >= 0),
+    CONSTRAINT chk_outbox_status CHECK (status IN ('PENDING', 'PROCESSING', 'PUBLISHED', 'FAILED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
