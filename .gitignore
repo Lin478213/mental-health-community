@@ -1,0 +1,14 @@
+.idea/
+.mvn/wrapper/maven-wrapper.jar
+**/target/
+.env
+data/
+logs/
+
+### IntelliJ IDEA ###
+*.iml
+out/
+
+### Operating system ###
+.DS_Store
+Thumbs.db
