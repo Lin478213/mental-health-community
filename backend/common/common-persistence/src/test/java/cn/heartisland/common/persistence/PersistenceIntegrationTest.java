@@ -4,7 +4,7 @@ import cn.heartisland.common.core.trace.TraceContextView;
 import cn.heartisland.common.core.trace.TraceId;
 import cn.heartisland.common.persistence.audit.AuditActorProvider;
 import cn.heartisland.common.persistence.audit.TraceAuditMetaObjectHandler;
-import cn.heartisland.common.persistence.config.CommonPersistenceConfiguration;
+import cn.heartisland.common.persistence.config.CommonPersistenceAutoConfiguration;
 import cn.heartisland.common.persistence.fixture.TestRecord;
 import cn.heartisland.common.persistence.fixture.TestRecordMapper;
 import com.baomidou.mybatisplus.core.handlers.MetaObjectHandler;
@@ -150,7 +150,7 @@ class PersistenceIntegrationTest {
 
     @SpringBootConfiguration
     @EnableAutoConfiguration
-    @Import(CommonPersistenceConfiguration.class)
+    @Import(CommonPersistenceAutoConfiguration.class)
     @MapperScan("cn.heartisland.common.persistence.fixture")
     static class TestApplication {
         @Bean
