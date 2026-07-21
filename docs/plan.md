@@ -153,7 +153,7 @@ docs/
 | C-02 | `common-persistence` | 已完成 | C-01 | 审计字段、Trace 自动填充、逻辑删除、乐观锁、Outbox 基础表 | MySQL 8.4 事务测试通过；`2ea6587`；事件信封修订转 C-02R |
 | C-02R | `common-persistence` | 已完成 | C-02 | Outbox `schema_version`、业务发生时间、处理中事件恢复和清理契约 | 向前迁移 `V20260721120000` 通过；旧数据兼容；10 个集成测试覆盖事件信封、租约领取、过期恢复、终态清理；`75c55d8` |
 | C-03 | `common-log` | 已完成 | C-02R | OTel Bridge、MDC、审计写入、异步传播、应用装配 | OTel Bridge 经 `@ImportAutoConfiguration` 装配；5 个 `CommonLogIntegrationTest` 通过验证 Trace-日志-数据库关联、异步 Span 传播、失败关闭、成功路径；heart-island-app 应用级装配 + Tracer/DataSource 真实 OTel Span 实测通过；本轮提交 |
-| C-04 | `common-web` | 已完成 | C-03 | 全局异常、校验、CORS、Trace HTTP 响应、OpenAPI | `CommonWebIntegrationTest` 6 个用例 + `TraceIdRequestFilterTest` 2 个用例通过；应用级装配验证异常处理器、OpenAPI、X-Trace-Id、合法/非法 W3C `traceparent` 和 MySQL 空库迁移；本轮提交 |
+| C-04 | `common-web` | 已完成 | C-03 | 全局异常、校验、CORS、Trace HTTP 响应、OpenAPI | `CommonWebIntegrationTest` 6 个用例 + `TraceIdRequestFilterTest` 2 个用例通过；应用级装配验证异常处理器、OpenAPI、X-Trace-Id、合法/非法 W3C `traceparent` 和 MySQL 空库迁移；`46669e0` |
 | I-01A | `docker` | 待开始 | C-04 | 开发用 MySQL、Redis、存储卷和健康检查 | 空卷可启动，Testcontainers 与 Compose 版本一致，数据可持久化 |
 | C-05 | `common-redis` | 待开始 | I-01A | 缓存、限流、令牌状态、锁接口 | Redis 正常、超时、不可用和分级降级场景通过 |
 | C-06 | `common-security` | 待开始 | C-05 | Security、JWT、刷新令牌、权限、所有权、短期重新认证凭证和超级管理员引导接口 | 未认证、无权限、越权、令牌重用、重新认证范围和引导入口关闭可验证 |
@@ -192,7 +192,7 @@ docs/
 | C-02R | OutboxEvent 事件信封、`V20260721120000__common_extend_outbox_envelope.sql` 向前迁移、`OutboxDispatcher` 租约领取/恢复、`OutboxProperties` 配置、`CommonPersistenceAutoConfiguration` 装配 | 10 个 Outbox 集成测试 + 2 个原 Persistence 集成测试在 MySQL 8.4 Testcontainers 上通过；信息架构列与租约恢复索引断言通过 | `75c55d8` | 无 |
 | C-03 | Micrometer Trace 读取、用户 MDC、异步装饰器、脱敏器、审计写入接口和表迁移 | 5 个单测；全仓构建通过 | `da5ab5c` | C-03R 完成 OTel Bridge 装配、Trace-日志-数据库关联、异步 Span 传播、高风险失败关闭和应用装配实测；`d6aed23` |
 | C-03R | `CommonLogAutoConfiguration` + `AutoConfiguration.imports`、OTel Bridge 经 `@ImportAutoConfiguration` 显式装配、`CommonLogIntegrationTest` 5 个集成用例、`HeartIslandApplicationTest` 引入 Testcontainers MySQL + Tracer/DataSource 真实装配断言 | common-log 10 测试 + heart-island-app 应用装配测试在 MySQL 8.4 Testcontainers 上通过；OTel Span traceId 形如 32 hex；audit_log 与 audit_witness_record trace_id 关联成功 | `d6aed23` | 无 |
-| C-04 | `common-web` 自动配置、全局异常、校验、CORS、Trace 响应头、OpenAPI 公共 schema、96 MiB 请求体上限 | common-web 8 测试；heart-island-app 5 测试；应用级合法 W3C parent 延续和非法 parent 重建通过 | 本轮提交 | 无 |
+| C-04 | `common-web` 自动配置、全局异常、校验、CORS、Trace 响应头、OpenAPI 公共 schema、96 MiB 请求体上限 | common-web 8 测试；heart-island-app 5 测试；应用级合法 W3C parent 延续和非法 parent 重建通过 | `46669e0` | 无 |
 
 ### 5.6 PRD 后端覆盖矩阵
 
@@ -801,4 +801,4 @@ Redis 不可用时，单体应用切换到有容量上限和过期时间的本�
 | 2026-07-21 | v1.3-development | 根据复审修正装配、Outbox、验收归属和基础设施顺序，补充状态机、子规则、限流与数据生命周期 | 见 Git 记录 |
 | 2026-07-21 | v1.4-development | 同步 PRD、API 和数据库契约，关闭请求制私信决策，修正重新认证、消息幂等、匿名清理、模块表归属、Outbox 和迁移范围 | 见 Git 记录 |
 | 2026-07-21 | v1.5-development | C-02R 完成（Outbox 事件信封向前迁移 + 租约/恢复/清理契约，10 个集成测试）；C-03 集成验收完成（OTel Bridge 装配、Trace-日志-数据库关联、异步 Span 传播、高风险失败关闭、应用级 Tracer/DataSource 装配断言） | 本轮提交 |
-| 2026-07-21 | v1.6-development | C-04 完成：common-web 自动配置全局异常、校验、CORS、Trace 响应头、OpenAPI 公共 schema 和 96 MiB 请求体上限；应用级验证合法/非法 W3C `traceparent`、异常响应和 MySQL 空库装配 | 本轮提交 |
+| 2026-07-21 | v1.6-development | C-04 完成：common-web 自动配置全局异常、校验、CORS、Trace 响应头、OpenAPI 公共 schema 和 96 MiB 请求体上限；应用级验证合法/非法 W3C `traceparent`、异常响应和 MySQL 空库装配 | `46669e0` |
