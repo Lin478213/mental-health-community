@@ -53,6 +53,13 @@
             <artifactId>common-web</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- common-redis adds the bounded rate-limiter and distributed-lock beans wired in C-05;
+             plan §5.10.3 mandates per-module key-bean existence be verified at application level. -->
+        <dependency>
+            <groupId>cn.heartisland</groupId>
+            <artifactId>common-redis</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <dependency>
             <groupId>io.micrometer</groupId>
             <artifactId>micrometer-tracing-bridge-otel</artifactId>

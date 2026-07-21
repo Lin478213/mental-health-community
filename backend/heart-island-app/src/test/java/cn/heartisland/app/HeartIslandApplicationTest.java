@@ -1,5 +1,9 @@
 package cn.heartisland.app;
 
+import cn.heartisland.common.redis.lock.DistributedLock;
+import cn.heartisland.common.redis.ratelimit.RateLimitReason;
+import cn.heartisland.common.redis.ratelimit.RateLimitResult;
+import cn.heartisland.common.redis.ratelimit.RateLimiter;
 import cn.heartisland.common.web.error.GlobalExceptionHandler;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.micrometer.tracing.Tracer;
@@ -13,12 +17,14 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
 
 import javax.sql.DataSource;
 import java.net.URI;
+import java.time.Duration;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -28,11 +34,11 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Application-level assembly evidence for B-01 + C-02R + C-03 + C-04. The test boots a real
- * Spring Boot web context backed by a Testcontainers MySQL so that common-persistence
- * (MyBatis-Plus + Flyway + outbox dispatcher) and common-log (OTel bridge + audit
- * writer + transactional audit service) are wired exactly as plan.md section 5.10.4
- * requires. The health endpoint continues to surface the application readiness signal.
+ * Application-level assembly evidence for B-01 + C-02R + C-03 + C-04 + C-05. The test boots a
+ * real Spring Boot web context backed by Testcontainers MySQL and Redis so that
+ * common-persistence, common-log, common-web, and common-redis are wired exactly as
+ * plan.md section 5.10.4 requires. The health endpoint continues to surface the
+ * application readiness signal.
  */
 @Testcontainers
 @AutoConfigureObservability
@@ -48,6 +54,11 @@ class HeartIslandApplicationTest {
             .withDatabaseName("heart_island")
             .withUsername("heart_island")
             .withPassword("heart_island");
+
+    @Container
+    @ServiceConnection(name = "redis")
+    static final GenericContainer<?> REDIS =
+            new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
 
     @LocalServerPort
     private int port;
@@ -69,6 +80,12 @@ class HeartIslandApplicationTest {
 
     @Autowired
     private OpenAPI openApi;
+
+    @Autowired
+    private RateLimiter rateLimiter;
+
+    @Autowired
+    private DistributedLock distributedLock;
 
     @Test
     void healthEndpointReportsApplicationUp() {
@@ -107,6 +124,20 @@ class HeartIslandApplicationTest {
         } finally {
             span.end();
         }
+    }
+
+    @Test
+    void commonRedisBeansAreWiredAndFunctional() {
+        // The application must wire the rate-limiter and distributed-lock beans from common-redis
+        // (plan §5.10.3 — key Bean existence at the assembly level). A real Redis ping is
+        // exercised against an application-scoped key so a regression in the auto-configuration
+        // or in the Lua wiring surfaces here.
+        assertThat(rateLimiter).isNotNull();
+        assertThat(distributedLock).isNotNull();
+
+        RateLimitResult result = rateLimiter.tryAcquire("assembly:probe", 1, Duration.ofSeconds(60));
+        assertThat(result.allowed()).isTrue();
+        assertThat(result.reason()).isEqualTo(RateLimitReason.ALLOWED);
     }
 
     @Test
