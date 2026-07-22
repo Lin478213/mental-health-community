@@ -164,10 +164,9 @@ erDiagram
 | `size_bytes` | `BIGINT` | 文件大小 |
 | `sha256` | `CHAR(64)` | 内容摘要 |
 | `status` | `VARCHAR(20)` | `PENDING`、`ACTIVE`、`QUARANTINED`、`DELETED` |
-| `is_encrypted` | `TINYINT(1)` | 是否加密存储 |
-| `wrapped_key` | `VARBINARY(512) NULL` | 被主密钥包裹的数据密钥 |
-| `key_version` | `VARCHAR(32) NULL` | 主密钥版本 |
-| `nonce` | `VARBINARY(12) NULL` | 文件加密 Nonce |
+| `is_encrypted` | `BOOLEAN` | 是否加密存储 |
+| `key_version` | `VARCHAR(32) NULL` | 主密钥版本；加密文件内容以 C-07 packed envelope 落盘 |
+| `content_aad` | `VARCHAR(128) NULL` | 文件内容加密 AAD 绑定摘要 |
 
 约束与索引：`UNIQUE(storage_key)`、`INDEX(owner_id, purpose, status)`、`CHECK(size_bytes > 0)`。帖子图片最多 9 张和单张 10 MB 由应用校验，资质文件必须 `is_encrypted=1`。
 

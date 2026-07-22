@@ -2,6 +2,9 @@ package cn.heartisland.app;
 
 import cn.heartisland.common.crypto.envelope.Aad;
 import cn.heartisland.common.crypto.envelope.EnvelopeCryptoService;
+import cn.heartisland.common.file.model.FilePurpose;
+import cn.heartisland.common.file.model.FileUploadRequest;
+import cn.heartisland.common.file.service.StoredFileService;
 import cn.heartisland.common.redis.lock.DistributedLock;
 import cn.heartisland.common.redis.ratelimit.RateLimitReason;
 import cn.heartisland.common.redis.ratelimit.RateLimitResult;
@@ -109,6 +112,9 @@ class HeartIslandApplicationTest {
     @Autowired
     private EnvelopeCryptoService envelopeCryptoService;
 
+    @Autowired
+    private StoredFileService storedFileService;
+
     @Test
     void healthEndpointReportsApplicationUp() {
         ResponseEntity<String> response = restTemplate.getForEntity(
@@ -195,6 +201,20 @@ class HeartIslandApplicationTest {
         byte[] packed = envelopeCryptoService.packEnvelope(envelopeCryptoService.encrypt(plaintext, aad));
         byte[] decrypted = envelopeCryptoService.decryptPacked(packed, aad);
         assertThat(decrypted).isEqualTo(plaintext);
+    }
+
+    @Test
+    void commonFileBeansAreWiredAndFunctional() {
+        // Plan §5.10.3: key Bean existence at the assembly level. common-file must wire
+        // local storage, validation, metadata persistence and active-file reading.
+        assertThat(storedFileService).isNotNull();
+
+        byte[] png = new byte[]{(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3};
+        var pending = storedFileService.uploadTemporary(
+                new FileUploadRequest(1L, FilePurpose.POST_IMAGE, "assembly.png", "image/png", png));
+        var active = storedFileService.activate(pending.id());
+        assertThat(active.storageKey()).startsWith("post_image/" + pending.id() + "/");
+        assertThat(storedFileService.open(pending.id(), 1L).content()).isEqualTo(png);
     }
 
     @Test

@@ -27,6 +27,7 @@
         <module>backend/common/common-redis</module>
         <module>backend/common/common-security</module>
         <module>backend/common/common-crypto</module>
+        <module>backend/common/common-file</module>
     </modules>
 
     <!--

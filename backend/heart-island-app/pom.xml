@@ -80,6 +80,14 @@
             <artifactId>common-crypto</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- common-file wires local storage, upload validation, stored_file metadata and
+             encrypted credential material support (C-08). Business modules keep ownership
+             workflows, while app-level assembly verifies the storage service is present. -->
+        <dependency>
+            <groupId>cn.heartisland</groupId>
+            <artifactId>common-file</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <dependency>
             <groupId>io.micrometer</groupId>
             <artifactId>micrometer-tracing-bridge-otel</artifactId>
