@@ -1,5 +1,7 @@
 package cn.heartisland.app;
 
+import cn.heartisland.common.crypto.envelope.Aad;
+import cn.heartisland.common.crypto.envelope.EnvelopeCryptoService;
 import cn.heartisland.common.redis.lock.DistributedLock;
 import cn.heartisland.common.redis.ratelimit.RateLimitReason;
 import cn.heartisland.common.redis.ratelimit.RateLimitResult;
@@ -104,6 +106,9 @@ class HeartIslandApplicationTest {
     @Autowired
     private PasswordHasher passwordHasher;
 
+    @Autowired
+    private EnvelopeCryptoService envelopeCryptoService;
+
     @Test
     void healthEndpointReportsApplicationUp() {
         ResponseEntity<String> response = restTemplate.getForEntity(
@@ -176,6 +181,20 @@ class HeartIslandApplicationTest {
         String hashed = passwordHasher.hash("assembly-probe-pw");
         assertThat(passwordHasher.matches("assembly-probe-pw", hashed)).isTrue();
         assertThat(passwordHasher.matches("wrong", hashed)).isFalse();
+    }
+
+    @Test
+    void commonCryptoBeansAreWiredAndFunctional() {
+        // Plan §5.10.3: key Bean existence at the assembly level. The crypto auto-configuration
+        // must wire EnvelopeCryptoService with an AAD-bound AES-256-GCM round trip. The
+        // default MasterKeyProvider builds a dev key when heart-island.crypto.keys is empty.
+        assertThat(envelopeCryptoService).isNotNull();
+
+        byte[] plaintext = "装配-加密-探针-明文".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        Aad aad = new Aad("assembly-probe", 1L, "field-purpose-probe");
+        byte[] packed = envelopeCryptoService.packEnvelope(envelopeCryptoService.encrypt(plaintext, aad));
+        byte[] decrypted = envelopeCryptoService.decryptPacked(packed, aad);
+        assertThat(decrypted).isEqualTo(plaintext);
     }
 
     @Test

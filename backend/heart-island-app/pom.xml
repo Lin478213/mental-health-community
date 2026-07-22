@@ -69,6 +69,17 @@
             <artifactId>common-security</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- common-crypto wires AES-256-GCM envelope encryption with AAD, key versioning and
+             rotation (C-07). Required by business modules M-01 / R-02 / S-01 / S-03 for
+             anonymous identity, anonymous message body, counselor qualification material,
+             consultation message body and consultation record body. heart-island-app pulls
+             it as runtime so the assembled JAR carries the envelope service and master-key
+             provider beans at C-10 assembly verification. -->
+        <dependency>
+            <groupId>cn.heartisland</groupId>
+            <artifactId>common-crypto</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <dependency>
             <groupId>io.micrometer</groupId>
             <artifactId>micrometer-tracing-bridge-otel</artifactId>
