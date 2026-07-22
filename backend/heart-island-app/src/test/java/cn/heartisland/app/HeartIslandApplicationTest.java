@@ -4,6 +4,11 @@ import cn.heartisland.common.redis.lock.DistributedLock;
 import cn.heartisland.common.redis.ratelimit.RateLimitReason;
 import cn.heartisland.common.redis.ratelimit.RateLimitResult;
 import cn.heartisland.common.redis.ratelimit.RateLimiter;
+import cn.heartisland.common.security.password.PasswordHasher;
+import cn.heartisland.common.security.token.AccessTokenService;
+import cn.heartisland.common.security.token.HeartIslandRoles;
+import cn.heartisland.common.security.token.RefreshTokenService;
+import cn.heartisland.common.security.token.ReauthTokenService;
 import cn.heartisland.common.web.error.GlobalExceptionHandler;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.micrometer.tracing.Tracer;
@@ -87,6 +92,18 @@ class HeartIslandApplicationTest {
     @Autowired
     private DistributedLock distributedLock;
 
+    @Autowired
+    private AccessTokenService accessTokenService;
+
+    @Autowired
+    private RefreshTokenService refreshTokenService;
+
+    @Autowired
+    private ReauthTokenService reauthTokenService;
+
+    @Autowired
+    private PasswordHasher passwordHasher;
+
     @Test
     void healthEndpointReportsApplicationUp() {
         ResponseEntity<String> response = restTemplate.getForEntity(
@@ -138,6 +155,27 @@ class HeartIslandApplicationTest {
         RateLimitResult result = rateLimiter.tryAcquire("assembly:probe", 1, Duration.ofSeconds(60));
         assertThat(result.allowed()).isTrue();
         assertThat(result.reason()).isEqualTo(RateLimitReason.ALLOWED);
+    }
+
+    @Test
+    void commonSecurityBeansAreWiredAndFunctional() {
+        // Plan §5.10.3: key Bean existence at the assembly level. The security auto-configuration
+        // must wire AccessTokenService, RefreshTokenService, ReauthTokenService and PasswordHasher.
+        // Issuing and verifying a real Access JWT also exercises the JJWT wiring end-to-end.
+        assertThat(accessTokenService).isNotNull();
+        assertThat(refreshTokenService).isNotNull();
+        assertThat(reauthTokenService).isNotNull();
+        assertThat(passwordHasher).isNotNull();
+
+        var issued = accessTokenService.issue(1L, java.util.Set.of(HeartIslandRoles.USER), 1L);
+        assertThat(issued.token()).isNotBlank();
+        var claims = accessTokenService.verify(issued.token(), 1L);
+        assertThat(claims.userId()).isEqualTo(1L);
+        assertThat(claims.roles()).contains(HeartIslandRoles.USER);
+
+        String hashed = passwordHasher.hash("assembly-probe-pw");
+        assertThat(passwordHasher.matches("assembly-probe-pw", hashed)).isTrue();
+        assertThat(passwordHasher.matches("wrong", hashed)).isFalse();
     }
 
     @Test

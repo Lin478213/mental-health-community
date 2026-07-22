@@ -25,6 +25,7 @@
         <module>backend/common/common-log</module>
         <module>backend/common/common-web</module>
         <module>backend/common/common-redis</module>
+        <module>backend/common/common-security</module>
     </modules>
 
     <!--

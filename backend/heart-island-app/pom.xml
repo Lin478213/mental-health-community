@@ -60,6 +60,15 @@
             <artifactId>common-redis</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- common-security wires Spring Security filter chain, JWT access tokens, refresh
+             token hashing, reauthentication and the super-admin bootstrap probe hook
+             wired in C-06. heart-island-app pulls it as runtime so the assembled JAR
+             carries the security filter chain at C-10 assembly verification. -->
+        <dependency>
+            <groupId>cn.heartisland</groupId>
+            <artifactId>common-security</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <dependency>
             <groupId>io.micrometer</groupId>
             <artifactId>micrometer-tracing-bridge-otel</artifactId>
