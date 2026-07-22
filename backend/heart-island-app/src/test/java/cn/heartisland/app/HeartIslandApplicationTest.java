@@ -14,6 +14,7 @@ import cn.heartisland.common.security.token.AccessTokenService;
 import cn.heartisland.common.security.token.HeartIslandRoles;
 import cn.heartisland.common.security.token.RefreshTokenService;
 import cn.heartisland.common.security.token.ReauthTokenService;
+import cn.heartisland.common.scheduling.service.ScheduledTaskExecutor;
 import cn.heartisland.common.web.error.GlobalExceptionHandler;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.micrometer.tracing.Tracer;
@@ -115,6 +116,9 @@ class HeartIslandApplicationTest {
     @Autowired
     private StoredFileService storedFileService;
 
+    @Autowired
+    private ScheduledTaskExecutor scheduledTaskExecutor;
+
     @Test
     void healthEndpointReportsApplicationUp() {
         ResponseEntity<String> response = restTemplate.getForEntity(
@@ -215,6 +219,13 @@ class HeartIslandApplicationTest {
         var active = storedFileService.activate(pending.id());
         assertThat(active.storageKey()).startsWith("post_image/" + pending.id() + "/");
         assertThat(storedFileService.open(pending.id(), 1L).content()).isEqualTo(png);
+    }
+
+    @Test
+    void commonSchedulingBeansAreWired() {
+        // Plan §5.10.3: key Bean existence at the assembly level. Concrete business tasks are
+        // registered later, but the common executor and scheduled_task_run migration must be present.
+        assertThat(scheduledTaskExecutor).isNotNull();
     }
 
     @Test

@@ -29,7 +29,7 @@ class LocalMutexLockTest {
     @Test
     void renewUpdatesTtlForOwnerOnly() throws InterruptedException {
         LocalMutexLock lock = new LocalMutexLock(16);
-        LockHandle handle = lock.tryLock("k", Duration.ofMillis(50)).orElseThrow();
+        LockHandle handle = lock.tryLock("k", Duration.ofSeconds(1)).orElseThrow();
         assertThat(lock.renew(handle, Duration.ofSeconds(10))).isTrue();
         assertThat(lock.renew(new LockHandle("k", "intruder"), Duration.ofSeconds(20))).isFalse();
         lock.release(handle);

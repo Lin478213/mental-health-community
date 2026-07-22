@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS scheduled_task_run (
+    run_id VARCHAR(36) NOT NULL,
+    task_id VARCHAR(120) NOT NULL,
+    trigger_type VARCHAR(32) NOT NULL,
+    status VARCHAR(24) NOT NULL,
+    attempts INT NOT NULL DEFAULT 0,
+    max_attempts INT NOT NULL DEFAULT 1,
+    processed_count INT NOT NULL DEFAULT 0,
+    lock_key VARCHAR(180) NULL,
+    lock_owner VARCHAR(120) NULL,
+    trace_id CHAR(32) NULL,
+    last_error_code VARCHAR(64) NULL,
+    last_error_message VARCHAR(500) NULL,
+    started_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    finished_at TIMESTAMP(6) NULL,
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (run_id),
+    KEY idx_scheduled_task_run_task_time (task_id, started_at),
+    KEY idx_scheduled_task_run_status_time (status, started_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

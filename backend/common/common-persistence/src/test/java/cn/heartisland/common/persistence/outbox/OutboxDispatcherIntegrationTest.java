@@ -245,6 +245,21 @@ class OutboxDispatcherIntegrationTest {
         assertThat(mapper.findById(envelope.eventId())).isNull();
     }
 
+    @Test
+    void claimPendingDoesNotPickTerminalRowsWithNullNextAttempt() {
+        OutboxEventEnvelope failed = envelope("community.post-created", "failed-null-next");
+        mapper.insert(failed);
+        jdbc.update("""
+                UPDATE outbox_event SET status = 'FAILED', next_attempt_at = NULL
+                WHERE event_id = ?
+                """, failed.eventId());
+
+        var claimed = dispatcher.claimPendingBatch("dispatcher-1");
+
+        assertThat(claimed).isEmpty();
+        assertThat(mapper.findById(failed.eventId()).status()).isEqualTo(OutboxEventStatus.FAILED);
+    }
+
     // --- helpers ----------------------------------------------------------------
 
     private void markFailedBackdated(String eventId, Duration age) {

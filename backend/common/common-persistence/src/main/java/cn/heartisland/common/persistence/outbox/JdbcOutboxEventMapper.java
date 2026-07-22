@@ -92,7 +92,7 @@ public class JdbcOutboxEventMapper implements OutboxEventMapper {
         List<OutboxEventRow> due = jdbc.query("""
                 SELECT * FROM outbox_event
                 WHERE status = 'PENDING'
-                  AND next_attempt_at <= UTC_TIMESTAMP(6) OR next_attempt_at IS NULL
+                  AND (next_attempt_at <= UTC_TIMESTAMP(6) OR next_attempt_at IS NULL)
                 ORDER BY next_attempt_at, event_id
                 LIMIT ?
                 FOR UPDATE SKIP LOCKED

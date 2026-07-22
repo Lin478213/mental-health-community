@@ -8,7 +8,7 @@
 | 文档类型 | 后端、通用模块、网关模块开发计划 |
 | 文档版本 | v2.2-development |
 | 创建日期 | 2026-07-21 |
-| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A、C-05、C-06、I-02A、C-07、C-08 已完成；下一单元为 C-09 |
+| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A、C-05、C-06、I-02A、C-07、C-08、C-09 已完成；下一单元为 C-10 |
 | 关联文档 | `docs/PRD.md`、`docs/design.md`、`docs/apidesign.md`、`docs/database.md` |
 
 ## 2. 计划目标
@@ -60,7 +60,7 @@ backend/
     common-security/            [x]
     common-crypto/             [x]
     common-file/               [x]
-    common-scheduling/
+    common-scheduling/          [x]
   modules/
     user/
     community/
@@ -161,7 +161,7 @@ docs/
 | I-02A | `gateway` | 已完成 | C-06 | HTTP/API 代理、粗限流、Trace 透传和安全头 | `nginx -t` 通过；根路径 200 + 五个安全头（CSP/X-Content-Type-Options/X-Frame-Options/Referrer-Policy/Permissions-Policy）齐全；`/api/...` 反向代理到 backend-stub 返回 `backend-stub-ok` 与 `X-Trace-Id` 透传；客户端 `traceparent: 00-...` 经网关透传到 backend stub 并在响应体出现 `received-traceparent=00-...`；上传 >96 MB 返回 `413`；`/api/auth/login` 与 `/api/auth/refresh` IP 粗限流命中返回 `429`（20r/m + 10r/m，限流状态码显式覆盖为 429）；access_log 仅记 `$remote_addr ... $method $uri ... rt=uct=trace_id=`，不含 query/Cookie/Authorization/正文；本轮提交 |
 | C-07 | `common-crypto` | 已完成 | I-02A | AES-256-GCM、信封加密、密钥版本和轮换 | common-crypto 测试覆盖信封往返（encrypt/decrypt 直传 + packEnvelope/unpackEnvelope/self-contained byte[] 列往返）、AAD 错误（resourceType/resourceId/fieldPurpose 三个分量任一不匹配→DECRYPT_FAILED）、密文/Nonce 篡改、未知 keyVersion、未知算法版本、轮换、Nonce 唯一、不同密文、空/null 输入、MasterKey 校验、Spring 属性绑定、非 local/test 空 key fail-fast；heart-island-app 加 `commonCryptoBeansAreWiredAndFunctional` 装配断言验证 EnvelopeCryptoService Bean 存在并端到端 AAD 绑定 AES-256-GCM 往返；JDK 21 `mvn clean verify` 全仓通过；本轮提交 |
 | C-08 | `common-file` | 已完成 | C-07 | 上传校验、本地存储、受控下载、加密材料 | common-file 10 个测试通过：文件策略校验（扩展名/MIME/文件头/大小/数量）、路径穿越拒绝、本地相对 key 写读移动删除、`stored_file` MySQL 迁移和索引、TraceId 写入、临时上传→激活→owner-only 读取、非 owner 拒绝、资质材料 packed envelope 加密落盘且可解密；heart-island-app 加 `commonFileBeansAreWiredAndFunctional` 装配断言；JDK 21 `mvn clean verify` 全仓通过；本轮提交 |
-| C-09 | `common-scheduling` | 待开始 | C-08 | 任务锁、重试、Outbox 分发、清理框架和任务 Trace | 重复/并发执行幂等，卡住的 Outbox 可恢复 |
+| C-09 | `common-scheduling` | 已完成 | C-08 | 任务锁、重试、Outbox 分发、清理框架和任务 Trace | common-scheduling 7 个测试覆盖锁跳过、重试失败记录、锁释放、UTC cutoff/稳定游标/批量上限、Outbox 分发成功/失败、已发布 Outbox 清理；common-persistence 增加 claim SQL 括号回归测试，防止误领 `FAILED next_attempt_at NULL`；JDK 21 模块链 `mvn -pl backend/common/common-scheduling -am test` 通过；本轮提交 |
 | C-10 | `heart-island-app` | 待开始 | C-09 | 装配全部 common 模块、AutoConfiguration、应用级空库迁移测试 | 可执行 JAR 包含模块与迁移，关键 Bean 存在，空库启动成功 |
 | I-01B | `docker` | 待开始 | C-10 | 独立迁移账号、受限运行账号、Secret、一次性迁移容器 | 应用账号不能改迁移历史或审计日志，Secret 不进镜像和日志 |
 | U-01 | `user` | 待开始 | I-01B | 注册、登录、刷新、退出、资料、改密、临时密码、超级管理员引导 | BCrypt、刷新轮换、一次性临时密码、会话撤销和引导关闭通过 |
@@ -551,7 +551,7 @@ Optional 和 Not Included 不得混入第一版：不接入 DeepSeek、支付、
 
 ### 6.10 common-scheduling
 
-状态：**待开始**，计划单元 C-09。
+状态：**已完成**，计划单元 C-09。
 
 职责：
 
@@ -562,11 +562,20 @@ Optional 和 Not Included 不得混入第一版：不接入 DeepSeek、支付、
 - 消息模块清理进入终态满 30 天的匿名问候、消息密文、查询令牌、参与者身份密文和包裹数据密钥，只保留 PRD 允许的非识别性最小审计元数据。
 - 失败任务记录错误码和 TraceId，可手动重跑；重跑不得生成重复时间槽或重复删除事件。
 
+已交付：
+
+- 新增 `common-scheduling` 模块，提供 `ScheduledTask`、`ScheduledTaskRegistry`、`ScheduledTaskExecutor`、`scheduled_task_run` 运行记录和稳定 `SCHED-*` 错误码。
+- 任务执行统一生成实例 ID，使用 `DistributedLock` 互斥执行；拿不到锁时记录 `SKIPPED_LOCKED`，异常按可配置上限重试并记录错误码、错误摘要和 TraceId。
+- 新增 Outbox 分发任务 SPI：通用层负责恢复过期 lease、领取事件、调用 `OutboxEventPublisher`、标记发布或退避失败；业务 payload 读取和投递仍由后续通知/业务模块实现。
+- 新增已发布 Outbox 清理任务，默认保留 7 天；永久失败 Outbox 删除仍保留给 A-01 人工确认流程。
+- 新增 `CleanupTask`/`CleanupTaskRunner`，统一 UTC cutoff、稳定游标、批量上限和幂等循环；匿名消息、刷新会话、临时文件等具体删除规则仍由所属模块后续注册。
+- 修复 Outbox claim SQL 优先级，避免 `next_attempt_at IS NULL` 的非 `PENDING` 终态行被误领。
+
 验收：
 
-- 同一任务并发触发时只有一个实例执行，Redis 暂时不可用时不会并发写坏业务数据。
-- 重复执行时间槽生成任务结果一致，单日特殊调整优先于每周重复规则。
-- 匿名消息清理边界时间、批量处理和失败重试均有集成测试。
+- 同一任务并发触发时只有一个实例执行；Redis 暂时不可用时最多退化为本 JVM 互斥，业务正确性仍要求唯一键、条件更新和幂等删除兜底。
+- 通用清理框架已覆盖 UTC cutoff、稳定游标和批量上限；匿名消息清理边界时间、批量处理和失败重试在 R-02 注册具体表操作后补业务集成测试。
+- 排班 60 天滚动生成、单日特殊调整优先和匿名消息 30 天清理由 S-01/R-02 实现；C-09 不提前写业务规则。
 
 ### 6.11 限流基线
 
@@ -685,7 +694,7 @@ Redis 不可用时，单体应用切换到有容量上限和过期时间的本�
 
 | 批次 | 状态 | 表范围 | 归属单元 |
 |---|---|---|---|
-| D-00 | 进行中 | Outbox 和 `audit_log` 已创建；事件信封修订、消费幂等表和运行账号权限待完成 | C-02R、C-03、C-09、I-01B |
+| D-00 | 进行中 | Outbox、`audit_log`、`scheduled_task_run` 已创建；事件信封修订和 Outbox 调度基础已完成，消费幂等表和运行账号权限待完成 | C-02R、C-03、C-09、I-01B |
 | D-01 | 待开始 | 用户、角色、权限、志愿者申请、令牌版本、刷新会话 | U-01、U-02 |
 | D-02 | 待开始 | 文件元数据、加密元数据 | C-07、C-08 |
 | D-03 | 待开始 | 帖子、匿名身份/路由、评论、话题、情绪标签、点赞、收藏、关注 | M-01 |

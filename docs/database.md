@@ -170,6 +170,27 @@ erDiagram
 
 约束与索引：`UNIQUE(storage_key)`、`INDEX(owner_id, purpose, status)`、`CHECK(size_bytes > 0)`。帖子图片最多 9 张和单张 10 MB 由应用校验，资质文件必须 `is_encrypted=1`。
 
+## 6A. 调度与清理模块
+
+### 6A.1 `scheduled_task_run`
+
+| 主要字段 | 类型 | 说明 |
+|---|---|---|
+| `run_id` | `VARCHAR(36)` | 任务实例 ID |
+| `task_id` | `VARCHAR(120)` | 稳定任务名，如 `outbox.dispatch` |
+| `trigger_type` | `VARCHAR(32)` | `SCHEDULED`、`MANUAL`、`TEST` |
+| `status` | `VARCHAR(24)` | `RUNNING`、`SUCCESS`、`FAILED`、`SKIPPED_LOCKED` |
+| `attempts` | `INT` | 已执行尝试次数 |
+| `max_attempts` | `INT` | 本次运行允许的最大尝试次数 |
+| `processed_count` | `INT` | 本次运行处理的记录数量 |
+| `lock_key`、`lock_owner` | `VARCHAR` | 互斥锁键和 owner token |
+| `trace_id` | `CHAR(32) NULL` | 任务实例 TraceId |
+| `last_error_code` | `VARCHAR(64) NULL` | 稳定错误码 |
+| `last_error_message` | `VARCHAR(500) NULL` | 脱敏后的错误摘要 |
+| `started_at`、`finished_at` | `TIMESTAMP(6)` | UTC 开始和结束时间 |
+
+索引：`INDEX(task_id, started_at)`、`INDEX(status, started_at)`。该表只记录通用运行实例和故障定位信息，不保存 Outbox payload、匿名消息正文、资质材料密文或其他敏感业务载荷。
+
 ## 7. 社区模块
 
 ### 7.1 `post`
@@ -513,7 +534,7 @@ KEY idx_appointment_counselor (counselor_id, status, created_at DESC)
 
 | 批次 | 表范围 | 归属模块 |
 |---|---|---|
-| D-00 | `outbox_event` 基础表、C-02R 租约/事件版本修订、`audit_log`、`event_consumption` | common |
+| D-00 | `outbox_event` 基础表、C-02R 租约/事件版本修订、`audit_log`、`scheduled_task_run`、`event_consumption` | common |
 | D-01 | 用户、角色、权限、认证会话、志愿者申请 | user |
 | D-02 | `stored_file` 及加密元数据 | common-file/common-crypto |
 | D-03 | 帖子、匿名身份/路由、评论、话题、情绪标签、互动 | community |

@@ -88,6 +88,14 @@
             <artifactId>common-file</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- common-scheduling wires task execution records, mutex execution, retry wrapping,
+             cleanup hooks and Outbox polling infrastructure (C-09). Business modules register
+             their concrete tasks later; app assembly verifies the common executor is present. -->
+        <dependency>
+            <groupId>cn.heartisland</groupId>
+            <artifactId>common-scheduling</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <dependency>
             <groupId>io.micrometer</groupId>
             <artifactId>micrometer-tracing-bridge-otel</artifactId>
