@@ -32,6 +32,7 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import javax.sql.DataSource;
 import java.net.URI;
@@ -118,6 +119,9 @@ class HeartIslandApplicationTest {
 
     @Autowired
     private ScheduledTaskExecutor scheduledTaskExecutor;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     void healthEndpointReportsApplicationUp() {
@@ -226,6 +230,56 @@ class HeartIslandApplicationTest {
         // Plan §5.10.3: key Bean existence at the assembly level. Concrete business tasks are
         // registered later, but the common executor and scheduled_task_run migration must be present.
         assertThat(scheduledTaskExecutor).isNotNull();
+    }
+
+    @Test
+    void commonModuleMigrationsAreVisibleOnEmptyDatabase() {
+        // Plan §5.10.4: every module with Flyway scripts must be discoverable from the assembled app.
+        var versions = jdbcTemplate.queryForList(
+                "SELECT version FROM flyway_schema_history WHERE success = 1 ORDER BY installed_rank",
+                String.class
+        );
+        assertThat(versions).contains(
+                "20260721090000",
+                "20260721090200",
+                "20260721120000",
+                "20260722162000",
+                "20260722170000"
+        );
+
+        var outboxColumns = jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'outbox_event'",
+                String.class
+        );
+        assertThat(outboxColumns).contains(
+                "event_id", "schema_version", "occurred_at", "locked_by", "locked_at",
+                "max_attempts", "next_attempt_at", "last_error_trace_id"
+        );
+
+        var auditColumns = jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'audit_log'",
+                String.class
+        );
+        assertThat(auditColumns).contains(
+                "id", "trace_id", "actor_id", "action", "resource_type", "resource_id", "occurred_at"
+        );
+
+        var fileColumns = jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'stored_file'",
+                String.class
+        );
+        assertThat(fileColumns).contains(
+                "id", "storage_key", "status", "is_encrypted", "key_version", "content_aad"
+        );
+
+        var taskRunColumns = jdbcTemplate.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'scheduled_task_run'",
+                String.class
+        );
+        assertThat(taskRunColumns).contains(
+                "run_id", "task_id", "trigger_type", "status", "processed_count",
+                "trace_id", "last_error_code", "started_at", "finished_at"
+        );
     }
 
     @Test

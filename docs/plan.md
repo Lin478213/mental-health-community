@@ -6,9 +6,9 @@
 |---|---|
 | 产品名称 | 心岛 |
 | 文档类型 | 后端、通用模块、网关模块开发计划 |
-| 文档版本 | v2.2-development |
+| 文档版本 | v2.3-development |
 | 创建日期 | 2026-07-21 |
-| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A、C-05、C-06、I-02A、C-07、C-08、C-09 已完成；下一单元为 C-10 |
+| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A、C-05、C-06、I-02A、C-07、C-08、C-09、C-10 已完成；下一单元为 I-01B |
 | 关联文档 | `docs/PRD.md`、`docs/design.md`、`docs/apidesign.md`、`docs/database.md` |
 
 ## 2. 计划目标
@@ -162,7 +162,7 @@ docs/
 | C-07 | `common-crypto` | 已完成 | I-02A | AES-256-GCM、信封加密、密钥版本和轮换 | common-crypto 测试覆盖信封往返（encrypt/decrypt 直传 + packEnvelope/unpackEnvelope/self-contained byte[] 列往返）、AAD 错误（resourceType/resourceId/fieldPurpose 三个分量任一不匹配→DECRYPT_FAILED）、密文/Nonce 篡改、未知 keyVersion、未知算法版本、轮换、Nonce 唯一、不同密文、空/null 输入、MasterKey 校验、Spring 属性绑定、非 local/test 空 key fail-fast；heart-island-app 加 `commonCryptoBeansAreWiredAndFunctional` 装配断言验证 EnvelopeCryptoService Bean 存在并端到端 AAD 绑定 AES-256-GCM 往返；JDK 21 `mvn clean verify` 全仓通过；本轮提交 |
 | C-08 | `common-file` | 已完成 | C-07 | 上传校验、本地存储、受控下载、加密材料 | common-file 10 个测试通过：文件策略校验（扩展名/MIME/文件头/大小/数量）、路径穿越拒绝、本地相对 key 写读移动删除、`stored_file` MySQL 迁移和索引、TraceId 写入、临时上传→激活→owner-only 读取、非 owner 拒绝、资质材料 packed envelope 加密落盘且可解密；heart-island-app 加 `commonFileBeansAreWiredAndFunctional` 装配断言；JDK 21 `mvn clean verify` 全仓通过；本轮提交 |
 | C-09 | `common-scheduling` | 已完成 | C-08 | 任务锁、重试、Outbox 分发、清理框架和任务 Trace | common-scheduling 7 个测试覆盖锁跳过、重试失败记录、锁释放、UTC cutoff/稳定游标/批量上限、Outbox 分发成功/失败、已发布 Outbox 清理；common-persistence 增加 claim SQL 括号回归测试，防止误领 `FAILED next_attempt_at NULL`；JDK 21 模块链 `mvn -pl backend/common/common-scheduling -am test` 通过；本轮提交 |
-| C-10 | `heart-island-app` | 待开始 | C-09 | 装配全部 common 模块、AutoConfiguration、应用级空库迁移测试 | 可执行 JAR 包含模块与迁移，关键 Bean 存在，空库启动成功 |
+| C-10 | `heart-island-app` | 已完成 | C-09 | 装配全部 common 模块、AutoConfiguration、应用级空库迁移测试 | app 依赖接入全部已完成 common 模块；`HeartIslandApplicationTest` 覆盖关键 Bean、空库 Flyway 版本与关键表结构；新增 `HeartIslandPackagingIT` 校验 repackaged JAR 的 `BOOT-INF/lib` 与 nested AutoConfiguration/Flyway 资源；JDK 21 `mvn -pl backend/heart-island-app -am verify` 通过；本轮提交 |
 | I-01B | `docker` | 待开始 | C-10 | 独立迁移账号、受限运行账号、Secret、一次性迁移容器 | 应用账号不能改迁移历史或审计日志，Secret 不进镜像和日志 |
 | U-01 | `user` | 待开始 | I-01B | 注册、登录、刷新、退出、资料、改密、临时密码、超级管理员引导 | BCrypt、刷新轮换、一次性临时密码、会话撤销和引导关闭通过 |
 | U-02 | `user` | 待开始 | U-01 | 志愿者申请、审核、组合角色授予与撤销 | 审核前角色不生效，重复审核幂等，组合角色不覆盖已有角色 |
@@ -824,3 +824,4 @@ Redis 不可用时，单体应用切换到有容量上限和过期时间的本�
 | 2026-07-22 | v2.0-development | I-02A 完成：`gateway/` nginx 配置三段（`nginx.conf`、`conf.d/heart-island.conf`、`snippets/heart-island-proxy.conf`）+ `gateway/html/index.html` 占位首页 + dev-only `gateway/stub/nginx.conf` backend 模拟；`docker-compose.yml` 加 `nginx` + `backend-stub` service；`.env.example` 加 `NGINX_VERSION/GATEWAY_PORT`；`gateway/README.md` 落地启动/验收命令/C-10 接入步骤；验收 `nginx -t` 通过、根路径 200 + 五个安全头、`/api/` 反向代理到 backend-stub 返回 `backend-stub-ok` + 响应 `X-Trace-Id`、`traceparent` 经网关透传在响应体出现、上传 >96 MB 返回 `413`、`/api/auth/login` 与 `/api/auth/refresh` IP 粗限流命中返回 `429`（状态码显式覆盖为 429）、access log 仅记 `method uri status bytes rt=uct=trace_id=` 不含 query/Cookie/Authorization/正文 | 本轮提交 |
 | 2026-07-22 | v2.1-development | C-07 完成：新增 `common-crypto` 模块（AES-256-GCM 信封加密、AAD 绑定、密钥版本和轮换、packed envelope）、接入根 POM 与 heart-island-app 装配测试；补非 local/test 空主密钥 fail-fast、Spring 属性绑定测试、未知算法版本拒绝和 `.env.example` 主密钥示例；common-crypto 24 测试 + JDK 21 `mvn clean verify` 全仓通过 | 本轮提交 |
 | 2026-07-22 | v2.2-development | C-08 完成：新增 `common-file` 模块（用途策略、扩展名/MIME/文件头/大小/数量校验、本地相对 key 存储、临时上传与激活、owner-only 默认访问策略、`stored_file` 元数据迁移、资质材料 packed envelope 加密落盘）；接入根 POM、heart-island-app 和 `heart-island.file.storage-root`；common-file 10 测试 + 应用装配断言 + JDK 21 `mvn clean verify` 全仓通过 | 本轮提交 |
+| 2026-07-22 | v2.3-development | C-09/C-10 收尾：新增 `common-scheduling` 模块（任务注册/互斥锁/重试/`scheduled_task_run`/Outbox 分发与已发布清理任务/cleanup 游标框架）、修复 Outbox claim SQL 优先级并补回归测试、稳定 `LocalMutexLockTest` TTL；heart-island-app 增加 `HeartIslandPackagingIT` 校验 repackaged JAR 的 `BOOT-INF/lib` 与 nested AutoConfiguration/Flyway 资源，补空库关键表结构断言；JDK 21 `mvn clean verify` 全仓通过 | 本轮提交 |
