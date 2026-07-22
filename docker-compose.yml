@@ -1,9 +1,8 @@
-# 心岛本地开发基础设施编排（I-01A 范围）
-# 只编排 MySQL、Redis 与存储卷；
-# - 后端容器与构建镜像归 C-10 与 Q-01；
-# - 迁移账号 / 受限运行账号 / Secret 与一次性迁移容器归 I-01B；
-# - Nginx 网关归 I-02A/I-02B。
-# 启动后 docker compose ps 应显示 mysql、redis 两个服务都 healthy。
+# 心岛本地开发基础设施编排（I-01A + I-02A 范围）
+# I-01A 编排 MySQL、Redis 与存储卷；
+# I-02A 新增 nginx 网关 + backend-stub 用于验证 HTTP/API 代理、粗限流、Trace 透传、安全头（plan §5.4 I-02A 验收点）。
+# 后端真实镜像与构建归 C-10 / Q-01；迁移账号 / 受限运行账号 / Secret 归 I-01B；WebSocket 转发归 I-02B。
+# 启动后 docker compose ps 应显示 mysql、redis 两个服务都 healthy，nginx 健康。
 
 name: heart-island-dev
 
@@ -73,6 +72,44 @@ services:
       start_period: 10s
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:-heart_island_redis_dev_pw}
+    networks:
+      - heart-island-net
+
+  # dev-only backend stub：模拟 backend 在 compose 网络内的最小响应，让 I-02A 网关验收
+  # 不依赖真实 backend 镜像（C-10 / Q-01 才做）。C-10 接入真实 backend 后：
+  #   (a) 删除本 service；
+  #   (b) 把 gateway/conf.d/heart-island.conf 的 upstream 改为 `server heart-island-app:8080;`。
+  backend-stub:
+    image: nginx:${NGINX_VERSION:-1.27-alpine}
+    container_name: heart-island-backend-stub
+    restart: unless-stopped
+    volumes:
+      - ./gateway/stub/nginx.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      - heart-island-net
+    # 不暴露 host 端口；只在 compose 网络内可达，避免与本地 mvnw 跑的 backend 端口冲突。
+
+  # 心岛网关 Nginx（plan §8 + I-02A 范围：HTTP/API 代理、粗限流、Trace 透传、安全头）。
+  # WebSocket 转发与握手 Origin 白名单/限流/心跳归 I-02B 实装。
+  nginx:
+    image: nginx:${NGINX_VERSION:-1.27-alpine}
+    container_name: heart-island-nginx
+    restart: unless-stopped
+    depends_on:
+      - backend-stub
+    ports:
+      - "${GATEWAY_PORT:-8080}:80"
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./gateway/conf.d:/etc/nginx/conf.d:ro
+      - ./gateway/snippets:/etc/nginx/snippets:ro
+      - ./gateway/html:/usr/share/nginx/html:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/nginx-health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
     networks:
       - heart-island-net
 

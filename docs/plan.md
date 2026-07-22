@@ -6,9 +6,9 @@
 |---|---|
 | 产品名称 | 心岛 |
 | 文档类型 | 后端、通用模块、网关模块开发计划 |
-| 文档版本 | v1.9-development |
+| 文档版本 | v2.0-development |
 | 创建日期 | 2026-07-21 |
-| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A、C-05、C-06 已完成；下一单元为 I-02A |
+| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A、C-05、C-06、I-02A 已完成；下一单元为 C-07 |
 | 关联文档 | `docs/PRD.md`、`docs/design.md`、`docs/apidesign.md`、`docs/database.md` |
 
 ## 2. 计划目标
@@ -70,9 +70,9 @@ backend/
     notification/
     admin/
 
-gateway/
-  nginx.conf
-  conf.d/
+gateway/                          [x]
+  nginx.conf                   [x]
+  conf.d/                      [x]
 
 docker/                         [x]
   mysql/                       [x]
@@ -159,7 +159,7 @@ docs/
 | C-05 | `common-redis` | 已完成 | I-01A | 缓存、限流、令牌状态、锁接口 | common-redis 18 个测试通过：Redis 限流 Lua 固定窗口（allow/limit/窗口复位）、本地令牌桶（容量上限→FALLBACK_UNAVAILABLE）、Fallback 协调（DataAccessException 触发、成功重置计数、阈值后冷却跳过 primary、非 Redis 异常透传）、分布式锁（Redis SET NX + Lua owner-checked release/renew、本地互斥、OWNer-checked release、capacity 上限）；heart-island-app 增加 Testcontainers Redis `redis:7-alpine` 容器、应用级装配断言 `RateLimiter`/`DistributedLock` Bean 存在并可调用；本轮提交 |
 | C-06 | `common-security` | 待开始 | C-05 | Security、JWT、刷新令牌、权限、所有权、短期重新认证凭证和超级管理员引导接口 | 未认证、无权限、越权、令牌重用、重新认证范围和引导入口关闭可验证 |
 | C-06 | `common-security` | 已完成 | C-05 | Security、JWT、刷新令牌、权限、所有权、短期重新认证凭证和超级管理员引导接口 | common-security 49 个测试通过：`PasswordHasher`（BCrypt 哈希/校验/升级判定）、`AccessTokenService`（JJWT 签发/验证/版本撤销/篡改-错 issuer-过期/foreign key）、`RefreshTokenService`（opaque 令牌生成/SHA-256 哈希/常量时间校验/50 token 唯一）、`ReauthTokenService`（5 分钟绑定 user+operation JWT/跨用户/operation 不匹配/过期/foreign key 拒绝）、`JwtAuthenticationFilter`（Mockito 驱动：匿名放行/有效 Bearer 建立认证 principal/版本不匹配-账号禁用-未知 user→TOKEN_REVOKED/篡改 token→TOKEN_INVALID/resolver 角色覆盖 token 角色作为权威）、`SuperAdminBootstrapRunner`（跳过/已存在/创建三路径 + BootstrapSuperAdmin 输入校验）、`SecurityFilterChainIntegrationTest`（AutoConfiguration 装配所有核心 Bean、受保护端点匿名返回 401、健康端点放行 anon、有效 Bearer 通过受保护端点）；heart-island-app 装配断言 `commonSecurityBeansAreWiredAndFunctional` 验证四个核心服务 Bean 存在并可端到端签发/验证 JWT；本轮提交 |
-| I-02A | `gateway` | 待开始 | C-06 | HTTP/API 代理、粗限流、Trace 透传和安全头 | `nginx -t`、HTTP 代理、限流和安全头测试通过 |
+| I-02A | `gateway` | 已完成 | C-06 | HTTP/API 代理、粗限流、Trace 透传和安全头 | `nginx -t` 通过；根路径 200 + 五个安全头（CSP/X-Content-Type-Options/X-Frame-Options/Referrer-Policy/Permissions-Policy）齐全；`/api/...` 反向代理到 backend-stub 返回 `backend-stub-ok` 与 `X-Trace-Id` 透传；客户端 `traceparent: 00-...` 经网关透传到 backend stub 并在响应体出现 `received-traceparent=00-...`；上传 >96 MB 返回 `413`；`/api/auth/login` 与 `/api/auth/refresh` IP 粗限流命中返回 `429`（20r/m + 10r/m，限流状态码显式覆盖为 429）；access_log 仅记 `$remote_addr ... $method $uri ... rt=uct=trace_id=`，不含 query/Cookie/Authorization/正文；本轮提交 |
 | C-07 | `common-crypto` | 待开始 | I-02A | AES-256-GCM、信封加密、密钥版本和轮换 | 篡改、错密钥、AAD 和轮换测试通过 |
 | C-08 | `common-file` | 待开始 | C-07 | 上传校验、本地存储、受控下载、加密材料 | 路径不泄露，类型伪造和越权下载被拒绝 |
 | C-09 | `common-scheduling` | 待开始 | C-08 | 任务锁、重试、Outbox 分发、清理框架和任务 Trace | 重复/并发执行幂等，卡住的 Outbox 可恢复 |
@@ -198,6 +198,7 @@ docs/
 | I-01A | `docker-compose.yml`（MySQL 8.4.5 + Redis 7-alpine + 命名卷 + 健康检查）、`docker/{mysql,redis}` 配置目录、`.env.example`、`docker/README.md` 镜像版本与 Testcontainers 对齐说明、`docker/mysql/init/README.md` 占位（I-01B 落迁移账号 SQL） | `docker compose config` 解析正确；空卷 `up -d` 后 mysql/redis 健康；MySQL 镜像 `mysql:8.4.5` 与 Testcontainers 一致；`@@time_zone=+00:00`、`@@character_set_server=utf8mb4`、`@@collation_server=utf8mb4_0900_ai_ci`、`@@sql_mode=STRICT_TRANS_TABLES,...`；`docker compose restart mysql/redis` 后写入数据仍在；`down -v` 后卷被清理 | 本轮提交 | I-01B 时引入独立迁移账号、受限运行账号、Secret 与一次性迁移容器 |
 | C-05 | `common-redis` 自动配置 + `CommonRedisProperties`（fallback 开关、本地桶/锁容量上限、failure 阈值与冷却）、`RateLimiter`（RedisRateLimiter Lua 固定窗口 + LocalTokenBucketRateLimiter + FallbackRateLimiter 协调）、`DistributedLock`（RedisDistributedLock SET NX + Lua owner-checked release/renew + LocalMutexLock + FallbackDistributedLock）、`AutoConfiguration.imports` 装配 | common-redis 18 个测试通过：`RedisCommonIntegrationTest`（真实 Redis 限流 allow/limit/窗口复位、Redis 分布式锁互斥与 owner-checked release/renew）、`LocalTokenBucketRateLimiterTest`/`LocalMutexLockTest`（本地降级与容量上限）、`FallbackRateLimiterTest`（Mockito 验证 DataAccessException 触发降级、成功重置计数、阈值后冷却跳过 primary、非 Redis 异常透传、本地桶容量→FALLBACK_UNAVAILABLE）；heart-island-app 增加 Testcontainers Redis `redis:7-alpine` 容器、`commonRedisBeansAreWiredAndFunctional` 应用级装配断言；`mvn clean verify` 全仓通过 | 本轮提交 | 业务模块上线时按 §6.11 限流基线各自接入；预约正确性仍只由 MySQL 行锁保证 |
 | C-06 | `common-security` AutoConfiguration + `CommonSecurityProperties`（JWT secret/TTL/bcrypt cost）、`AuthErrorCode`（AUTH-401/403 稳定错误码）、`PasswordHasher`（BCrypt）、`AccessTokenService`（JJWT 签发/验证 + `tokenVersion` 撤销 claim）、`RefreshTokenService`（opaque 令牌 + SHA-256 哈希 + 常量时间校验 + 家族/设备）、`ReauthTokenService`（5 分钟 user+operation 绑定凭证）、`AuthenticatedUser` principal + `JwtAuthenticationFilter`（两步验证：先签名/状态/shape，后 `TokenVersionResolver` 活态快照决定版本/角色）、`SecurityFilterChain`（stateless、CSRF disable、`/api/auth/**` 公开、`/api/actuator/health` 放行、其余需认证）、`SuperAdminBootstrapProbe` 接口（user 模块后注入） + `SuperAdminBootstrapRunner` 启动执行 | common-security 49 个测试通过含 `SecurityFilterChainIntegrationTest`（AutoConfiguration 装配、401 匿名拒绝、健康端点放行、有效 Bearer 通过）；heart-island-app 加 `commonSecurityBeansAreWiredAndFunctional` 装配断言验证四个核心服务 Bean 存在并端到端 issue/verify JWT；`mvn clean verify` 全仓通过 | 本轮提交 | `TokenVersionResolver` 由 U-01 user 模块实际注入；当前用回退匿名解析器以使 common-module 阶段自恰；STOMP `CONNECT` 鉴权仍由 R-01 接入同一 filter 与错误码；Refresh Token 家族撤销持久化仍归 U-01 |
+| I-02A | `gateway/nginx.conf`（events/http + include conf.d）、`gateway/conf.d/heart-island.conf`（upstream + `limit_req_zone` login 20r/m/refresh 10r/m + `limit_req_status 429` + `log_format heart_island_minimal` 不记 query/Cookie/Authorization/正文 + 五个安全头 + 静态前端 + `/api/` 反向代理 + `/api/auth/login` 与 `/api/auth/refresh` 精确匹配限流 location + `/api/files/images` `client_max_body_size 96m` + `/nginx-health` 自检）、`gateway/snippets/heart-island-proxy.conf`（Host/X-Real-IP/X-Forwarded-For/X-Forwarded-Proto/traceparent/tracestate 透传 + `proxy_pass_header X-Trace-Id` + HTTP 1.1 keepalive + 默认超时）、`gateway/html/index.html` 占位首页、`gateway/stub/nginx.conf` dev-only backend-stub 模拟 backend 回 200 + 固定 `X-Trace-Id` + `/api/echo-traceparent` 回显 `traceparent`；`docker-compose.yml` 加 `nginx` + `backend-stub` service；`gateway/README.md` 说明启动、验收命令与 C-10 时把 stub 换成真实 backend 的步骤 | docker compose 启动后 nginx 健康；`nginx -t` 输出 `syntax is ok / test is successful`；curl 根路径 200 且含全部五个安全头；`/api/...` 反向代理到 backend-stub 返回 `backend-stub-ok` 与响应头 `X-Trace-Id`；客户端 `traceparent` 经网关透传在响应体出现 `received-traceparent=00-...`；上传 >96 MB 返回 `413 Request Entity Too Large`；`/api/auth/login` 30 次 burst 测试中 22 次返回 `429`；access_log 仅记 `$remote_addr ... method uri status bytes rt=uct=trace_id=` 不含 query/Cookie/Authorization/正文 | 本轮提交 | WebSocket 转发 `/api/ws` → `/ws`、Origin 白名单、握手限流、心跳与长连接配置归 I-02B；真实 backend 镜像归 C-10/Q-01，到时把 upstream 从 `backend-stub:8080` 改为 `heart-island-app:8080` 并从 `docker-compose.yml` 删除 `backend-stub` service |
 
 ### 5.6 PRD 后端覆盖矩阵
 
@@ -810,3 +811,4 @@ Redis 不可用时，单体应用切换到有容量上限和过期时间的本�
 | 2026-07-21 | v1.7-development | 跨文档基线同步 PRD/apidesign 到 v1.2-development（请求制私信、内部 `CLOSED` 槽位、`STORAGE_ROOT`、超管重新认证、匿名清理、big-int-as-string、稳定错误码、审计主体匿名化），关闭 5.16 同步门禁；I-01A 完成：`docker-compose.yml`、`.env.example`、`docker/{mysql,redis}` 配置、健康检查与镜像版本对齐 Testcontainers `mysql:8.4.5`，restart 后 MySQL/Redis 数据持久化通过 | `781a8c6` 文档基线；本轮提交 I-01A |
 | 2026-07-22 | v1.8-development | C-05 完成：`common-redis` 自动配置、`RateLimiter`（Redis Lua 固定窗口 + 本地令牌桶 + Fallback 协调，容量上限→FALLBACK_UNAVAILABLE）、`DistributedLock`（Redis SET NX + Lua owner-checked + 本地互斥）、`CommonRedisProperties`（§6.11 默认值）；common-redis 18 测试 + heart-island-app 增加 `redis:7-alpine` Testcontainers 容器与 `commonRedisBeansAreWiredAndFunctional` 装配断言；`mvn clean verify` 全仓通过 | 本轮提交 |
 | 2026-07-22 | v1.9-development | C-06 完成：`common-security` AutoConfiguration + `CommonSecurityProperties`（JWT secret/15m access/7d refresh/5m reauth/bcrypt cost）、`AuthErrorCode` 稳定错误码、`PasswordHasher`（BCrypt）、`AccessTokenService`（JJWT + `tokenVersion` 撤销 claim + verifyWithoutVersion/verify 双路径）、`RefreshTokenService`（opaque + SHA-256 + 常量时间 + 设备会话族）、`ReauthTokenService`（5m user+operation 绑定，覆盖 6 个高风险操作类别）、`JwtAuthenticationFilter`（两步验证 + TokenVersionResolver 活态快照决定版本与角色作为权威）、`SecurityFilterChain`（stateless + CSRF disable + 公开端点列表）、`SuperAdminBootstrapProbe/Runner`（user 模块后注入、3 路径跳过/已存在/创建）；common-security 49 测试 + heart-island-app `commonSecurityBeansAreWiredAndFunctional` 端到端装配断言；`mvn clean verify` 全仓通过 | 本轮提交 |
+| 2026-07-22 | v2.0-development | I-02A 完成：`gateway/` nginx 配置三段（`nginx.conf`、`conf.d/heart-island.conf`、`snippets/heart-island-proxy.conf`）+ `gateway/html/index.html` 占位首页 + dev-only `gateway/stub/nginx.conf` backend 模拟；`docker-compose.yml` 加 `nginx` + `backend-stub` service；`.env.example` 加 `NGINX_VERSION/GATEWAY_PORT`；`gateway/README.md` 落地启动/验收命令/C-10 接入步骤；验收 `nginx -t` 通过、根路径 200 + 五个安全头、`/api/` 反向代理到 backend-stub 返回 `backend-stub-ok` + 响应 `X-Trace-Id`、`traceparent` 经网关透传在响应体出现、上传 >96 MB 返回 `413`、`/api/auth/login` 与 `/api/auth/refresh` IP 粗限流命中返回 `429`（状态码显式覆盖为 429）、access log 仅记 `method uri status bytes rt=uct=trace_id=` 不含 query/Cookie/Authorization/正文 | 本轮提交 |
