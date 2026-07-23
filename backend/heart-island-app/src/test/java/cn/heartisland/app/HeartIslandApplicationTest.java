@@ -19,6 +19,8 @@ import cn.heartisland.common.security.bootstrap.SuperAdminBootstrapProbe;
 import cn.heartisland.common.scheduling.service.ScheduledTaskExecutor;
 import cn.heartisland.common.scheduling.service.ScheduledTaskRegistry;
 import cn.heartisland.counseling.service.CounselingService;
+import cn.heartisland.counseling.service.ConsultationService;
+import cn.heartisland.counseling.CounselingException;
 import cn.heartisland.common.web.error.GlobalExceptionHandler;
 import cn.heartisland.common.security.auth.AuthenticatedUser;
 import cn.heartisland.messaging.service.MessagingService;
@@ -170,6 +172,9 @@ class HeartIslandApplicationTest {
     @Autowired
     private CounselingService counselingService;
 
+    @Autowired
+    private ConsultationService consultationService;
+
     @Test
     void healthEndpointReportsApplicationUp() {
         ResponseEntity<String> response = restTemplate.getForEntity(
@@ -302,7 +307,8 @@ class HeartIslandApplicationTest {
                 "20260723160000",
                 "20260723170000",
                 "20260723171000",
-                "20260723172000"
+                "20260723172000",
+                "20260723173000"
         );
 
         var outboxColumns = jdbcTemplate.queryForList(
@@ -363,13 +369,15 @@ class HeartIslandApplicationTest {
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() " +
                         "AND table_name IN ('counselor_application', 'counselor_credential', 'counselor_profile', 'expertise', " +
                         "'counselor_expertise', 'counselor_application_expertise', 'counselor_schedule_rule', " +
-                        "'counselor_schedule_override', 'counselor_slot', 'appointment')",
+                        "'counselor_schedule_override', 'counselor_slot', 'appointment', 'consultation_session', " +
+                        "'consultation_message', 'consultation_record', 'consultation_review')",
                 String.class
         );
         assertThat(counselingTables).containsExactlyInAnyOrder(
                 "counselor_application", "counselor_credential", "counselor_profile", "expertise",
                 "counselor_expertise", "counselor_application_expertise", "counselor_schedule_rule",
-                "counselor_schedule_override", "counselor_slot", "appointment"
+                "counselor_schedule_override", "counselor_slot", "appointment", "consultation_session",
+                "consultation_message", "consultation_record", "consultation_review"
         );
     }
 
@@ -820,6 +828,70 @@ class HeartIslandApplicationTest {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void consultationWorkflowEncryptsMessagesIsolatesParticipantsAndLimitsReviewActions() throws Exception {
+        String suffix = Long.toUnsignedString(System.nanoTime());
+        String password = "Consultation-Flow-Password-123";
+        long counselorId = registerAndGetId("consultation-counselor-" + suffix + "@example.com", password, "Consultation Counselor");
+        long clientId = registerAndGetId("consultation-client-" + suffix + "@example.com", password, "Consultation Client");
+        long outsiderId = registerAndGetId("consultation-outsider-" + suffix + "@example.com", password, "Consultation Outsider");
+        jdbcTemplate.update("INSERT INTO counselor_profile (user_id, display_name, introduction, verification_status, created_at, updated_at) VALUES (?, ?, ?, 'APPROVED', ?, ?)",
+                counselorId, "Consultation Counselor", "consultation support", Instant.now(), Instant.now());
+        jdbcTemplate.update("INSERT INTO user_role (id, user_id, role_id, granted_by, granted_at, created_at) SELECT ?, ?, id, NULL, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) FROM role WHERE code = 'COUNSELOR'",
+                DefaultIdentifierGenerator.getInstance().nextId(null), counselorId);
+
+        long slotId = DefaultIdentifierGenerator.getInstance().nextId(null);
+        Instant start = Instant.now().minusSeconds(600);
+        Instant end = start.plusSeconds(1800);
+        LocalDate date = LocalDate.now(CounselingService.BUSINESS_ZONE);
+        long appointmentId = DefaultIdentifierGenerator.getInstance().nextId(null);
+        Instant created = Instant.now();
+        String traceId = cn.heartisland.common.core.trace.TraceId.generate().value();
+        jdbcTemplate.update("""
+                INSERT INTO counselor_slot (id, counselor_id, slot_date, start_time, end_time, start_at_utc, end_at_utc,
+                    status, source_type, active_appointment_id, created_at, updated_at)
+                VALUES (?, ?, ?, '09:00:00', '09:30:00', ?, ?, 'LOCKED', 'RULE', ?, ?, ?)
+                """, slotId, counselorId, java.sql.Date.valueOf(date), java.sql.Timestamp.from(start),
+                java.sql.Timestamp.from(end), appointmentId, created, created);
+        jdbcTemplate.update("""
+                INSERT INTO appointment (id, slot_id, user_id, counselor_id, status, idempotency_key,
+                    accepted_at, created_at, updated_at, created_trace_id, updated_trace_id)
+                VALUES (?, ?, ?, ?, 'ACCEPTED', ?, ?, ?, ?, ?, ?)
+                """, appointmentId, slotId, clientId, counselorId, UUID.randomUUID().toString(), created, created, created, traceId, traceId);
+
+        AuthenticatedUser client = new AuthenticatedUser(clientId, Set.of("USER"), 1L);
+        AuthenticatedUser counselor = new AuthenticatedUser(counselorId, Set.of("USER", "COUNSELOR"), 1L);
+        AuthenticatedUser outsider = new AuthenticatedUser(outsiderId, Set.of("USER"), 1L);
+        ConsultationService.SessionView session = consultationService.start(appointmentId, client);
+        assertThat(session.status()).isEqualTo("ACTIVE");
+        ConsultationService.MessageView sent = consultationService.sendMessage(appointmentId, client,
+                "00000000-0000-0000-0000-000000000301", "private consultation body");
+        ConsultationService.MessageView replay = consultationService.sendMessage(appointmentId, client,
+                sent.clientMessageId(), "tampered retry body");
+        assertThat(replay.content()).isEqualTo("private consultation body");
+        assertThat(consultationService.sendMessage(appointmentId, counselor, UUID.randomUUID().toString(), "counselor reply").content())
+                .isEqualTo("counselor reply");
+        assertThat(new String(jdbcTemplate.queryForObject("SELECT ciphertext FROM consultation_message WHERE id = ?", byte[].class,
+                Long.parseLong(sent.id())), StandardCharsets.UTF_8)).doesNotContain("PRIVATE CONSULTATION BODY");
+        assertThat(consultationService.messages(appointmentId, counselor, Long.MAX_VALUE, 10)).hasSize(2);
+        assertThatThrownBy(() -> consultationService.messages(appointmentId, outsider, Long.MAX_VALUE, 10))
+                .isInstanceOf(CounselingException.class);
+
+        ConsultationService.SessionView completed = consultationService.complete(appointmentId, counselor, "encrypted consultation summary");
+        assertThat(completed.status()).isEqualTo("COMPLETED");
+        assertThat(consultationService.record(appointmentId, client).summary()).isEqualTo("encrypted consultation summary");
+        assertThat(new String(jdbcTemplate.queryForObject("SELECT summary_ciphertext FROM consultation_record WHERE session_id = ?", byte[].class,
+                Long.parseLong(session.id())), StandardCharsets.UTF_8)).doesNotContain("ENCRYPTED CONSULTATION SUMMARY");
+        ConsultationService.ReviewView review = consultationService.review(appointmentId, client, 5, "helpful and safe");
+        assertThat(review.rating()).isEqualTo(5);
+        assertThatThrownBy(() -> consultationService.review(appointmentId, client, 4, "second review"))
+                .isInstanceOf(CounselingException.class);
+        assertThat(consultationService.reply(Long.parseLong(review.id()), counselor, "thank you for the feedback").reply())
+                .isEqualTo("thank you for the feedback");
+        assertThatThrownBy(() -> consultationService.reply(Long.parseLong(review.id()), counselor, "second reply"))
+                .isInstanceOf(CounselingException.class);
     }
 
     @Test

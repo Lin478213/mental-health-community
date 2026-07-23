@@ -12,6 +12,9 @@ public enum CounselingErrorCode implements ErrorCode {
     SCHEDULE_CONFLICT("COUNSELING-409-002", "排班规则或时间槽已变化"),
     APPOINTMENT_CONFLICT("COUNSELING-409-001", "时间槽已被占用或预约状态冲突"),
     APPOINTMENT_NOT_FOUND("COUNSELING-404-005", "预约不存在"),
+    CONSULTATION_NOT_FOUND("COUNSELING-404-006", "咨询会话不存在"),
+    CONSULTATION_CONFLICT("COUNSELING-409-004", "咨询会话状态已变化"),
+    REVIEW_CONFLICT("COUNSELING-409-005", "评价已提交或已回复"),
     ACCESS_DENIED("COUNSELING-403-001", "无权访问该咨询师资源");
 
     private final String code;
