@@ -1,14 +1,14 @@
-# 心岛本地开发基础设施（I-01A + I-01B）
+# 心岛本地部署（I-01A/B + I-02A/B + Q-01）
 
 本目录与仓库根的 `docker-compose.yml` 共同定义心岛第一版本地开发基础设施。
-I-01A 范围提供开发用 MySQL、Redis、存储卷和健康检查；I-01B 在此基础上补齐独立迁移账号、受限运行账号、Compose Secret 与一次性 Flyway 容器。**不**包含 Web 后端容器。
+I-01A 范围提供开发用 MySQL、Redis、存储卷和健康检查；I-01B 在此基础上补齐独立迁移账号、受限运行账号、Compose Secret 与一次性 Flyway 容器。Q-01 加入真实 Spring Boot 应用容器和 Nginx 网关闭环。
 
 | 能力 | 归属单元 | 说明 |
 |---|---|---|
 | MySQL / Redis / 存储卷 / 健康检查 | I-01A（本轮） | `docker-compose.yml` 与 `docker/mysql`、`docker/redis` |
 | 独立迁移账号 / 受限运行账号 / Secret / 一次性迁移容器 | I-01B（本轮） | `docker/mysql/init/*.sh` 首启建账号，`db-migrate` 一次性容器执行 Flyway 与权限回调 |
 | Nginx 网关（HTTP/WebSocket 代理、安全头、握手限流） | I-02A / I-02B | 将在仓库根新增 `gateway/` 目录 |
-| 后端镜像构建与编排 | C-10 / Q-01 | 此处仅起基础设施，后端先以本地 `mvnw` 运行 |
+| 后端镜像构建与编排 | Q-01 | 多阶段 Java 21 镜像、非 root 应用进程、持久文件卷、迁移成功后启动 |
 
 ## 镜像版本与 Testcontainers 对齐
 
@@ -20,21 +20,33 @@ I-01A 范围提供开发用 MySQL、Redis、存储卷和健康检查；I-01B 在
 
 ```powershell
 cp .env.example .env       # 填入或保留默认；.env 不得提交
-docker compose up -d mysql redis nginx
-docker compose ps           # mysql、redis healthy，nginx healthy
-docker compose --profile migrate up --abort-on-container-exit db-migrate
+docker compose up --build -d
+docker compose ps           # mysql、redis、nginx healthy；db-migrate exited (0)；heart-island-app running
+Invoke-WebRequest http://localhost:8080/api/actuator/health
 ```
 
-I-01A 已存在的数据卷不会重新执行 MySQL 首启账号脚本。升级到 I-01B 的本地环境应先导出需要保留的数据，再执行 `docker compose down -v` 后按以上顺序从空卷启动；该命令会删除本地 MySQL 和 Redis 数据卷。
+I-01A 已存在的数据卷不会重新执行 MySQL 首启账号脚本。启动链为 `mysql`/`redis` 健康检查、一次性 `db-migrate`、`heart-island-app`、`nginx`。需要全新环境时，应先完成备份，再在明确确认后执行 `docker compose down -v`。
 
 ## 验收点（I-01A + I-01B）
 
 1. `docker compose config` 解析正确，无未定义变量。
-2. 空卷启动：`docker compose down -v && docker compose up -d` 后两个服务均在 `start_period` 内进入 `healthy`。
+2. 空卷启动：`docker compose up --build -d` 后 MySQL/Redis/Nginx 健康，`db-migrate` 成功退出，`/api/actuator/health` 返回 `UP`。
 3. Testcontainers 与 Compose 版本一致：MySQL 镜像与 `MySQLContainer("mysql:8.4.5")` 一致。
 4. 数据持久化：写入测试数据后 `docker compose restart mysql`，验证数据库仍在；`docker compose down -v` 才彻底清理。
 5. `db-migrate` 只持有 migration 账号密码；运行账号密码仅经 Secret 注入，未写入镜像、仓库文件或 Compose 日志。
 6. `heart_island_app` 账号无 `flyway_schema_history` 权限，且对 `audit_log` 仅有 `SELECT` / `INSERT`。
+
+## 备份与恢复演练
+
+备份应在数据库容器中执行，并将导出文件保存在受访问控制的目录。以下命令仅适用于本地开发环境，导出内容仍可能含敏感数据：
+
+```powershell
+New-Item -ItemType Directory -Force data/backups | Out-Null
+docker compose exec -T mysql sh -c 'mysqldump -uroot -p"$(cat /run/secrets/mysql_root_password)" --single-transaction --routines --events heart_island > /tmp/heart_island.sql'
+docker compose cp mysql:/tmp/heart_island.sql data/backups/heart_island.sql
+```
+
+恢复前必须在隔离环境中验证备份。创建新的空数据库、导入、检查 Flyway 版本和健康接口后，才能把相同流程用于灾难恢复。不得覆盖正在使用的数据库，也不得把备份提交到 Git。
 
 ## 凭据来源
 

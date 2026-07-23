@@ -1,10 +1,10 @@
 # 心岛本地开发基础设施编排（I-01A + I-01B + I-02A + I-02B 范围）
 # I-01A 编排 MySQL、Redis 与存储卷；
 # I-01B 增加独立迁移账号、受限运行账号、Docker Secret 与一次性 Flyway 容器；
-# I-02A 新增 nginx 网关 + backend-stub 用于验证 HTTP/API 代理、粗限流、Trace 透传、安全头；
+# I-02A 新增 nginx 网关用于验证 HTTP/API 代理、粗限流、Trace 透传、安全头；
 # I-02B 增加 /api/ws WebSocket Upgrade 代理、Origin 白名单、握手限流和长连接参数。
-# 后端真实镜像与构建归 C-10 / Q-01。
-# 启动后 docker compose ps 应显示 mysql、redis 两个服务都 healthy，nginx 健康；执行一次性 db-migrate 完成迁移与运行账号授权。
+# Q-01 接入真实应用镜像并验证从空卷迁移、健康检查和网关闭环。
+# 执行一次性 db-migrate 完成迁移与运行账号授权后，应用和 nginx 才会启动。
 
 name: heart-island-dev
 
@@ -12,7 +12,6 @@ services:
   mysql:
     image: mysql:${MYSQL_VERSION:-8.4.5}
     # 与 backend/.../MySQLContainer("mysql:8.4.5") 保持一致（plan §5.4 I-01A 验收点）。
-    container_name: heart-island-mysql
     restart: unless-stopped
     environment:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-heart_island}
@@ -57,16 +56,13 @@ services:
     # Docker Hub may be unavailable on local networks; the default mirror is
     # pinned to the same official Flyway image and can be overridden in .env.
     image: ${FLYWAY_IMAGE:-m.daocloud.io/docker.io/flyway/flyway:11.20.3}
-    container_name: heart-island-db-migrate
-    profiles:
-      - migrate
     depends_on:
       mysql:
         condition: service_healthy
     environment:
       FLYWAY_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-heart_island}?useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=utf8&connectionTimeZone=UTC
       FLYWAY_USER: ${MYSQL_MIGRATION_USER:-heart_island_migration}
-      FLYWAY_LOCATIONS: filesystem:/flyway/sql/common-persistence,filesystem:/flyway/sql/common-log,filesystem:/flyway/sql/common-file,filesystem:/flyway/sql/common-scheduling,filesystem:/flyway/sql/user,filesystem:/flyway/sql/community,filesystem:/flyway/callbacks
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql/common-persistence,filesystem:/flyway/sql/common-log,filesystem:/flyway/sql/common-file,filesystem:/flyway/sql/common-scheduling,filesystem:/flyway/sql/user,filesystem:/flyway/sql/community,filesystem:/flyway/sql/moderation,filesystem:/flyway/sql/messaging,filesystem:/flyway/sql/counseling,filesystem:/flyway/sql/notification,filesystem:/flyway/callbacks
       FLYWAY_SQL_MIGRATION_PREFIX: V
       FLYWAY_CONNECT_RETRIES: 30
       FLYWAY_DEFAULT_SCHEMA: ${MYSQL_DATABASE:-heart_island}
@@ -85,6 +81,10 @@ services:
       - ./backend/common/common-scheduling/src/main/resources/db/migration:/flyway/sql/common-scheduling:ro
       - ./backend/user/src/main/resources/db/migration:/flyway/sql/user:ro
       - ./backend/community/src/main/resources/db/migration:/flyway/sql/community:ro
+      - ./backend/moderation/src/main/resources/db/migration:/flyway/sql/moderation:ro
+      - ./backend/messaging/src/main/resources/db/migration:/flyway/sql/messaging:ro
+      - ./backend/counseling/src/main/resources/db/migration:/flyway/sql/counseling:ro
+      - ./backend/notification/src/main/resources/db/migration:/flyway/sql/notification:ro
       - ./docker/mysql/flyway/callbacks:/flyway/callbacks:ro
     secrets:
       - mysql_migration_password
@@ -93,7 +93,6 @@ services:
 
   redis:
     image: redis:${REDIS_VERSION:-7-alpine}
-    container_name: heart-island-redis
     restart: unless-stopped
     # requirepass 由命令行注入；conf 文件不写密码，.env 是唯一来源。
     command:
@@ -120,27 +119,50 @@ services:
     networks:
       - heart-island-net
 
-  # dev-only backend stub：模拟 backend 在 compose 网络内的最小响应，让 I-02A 网关验收
-  # 不依赖真实 backend 镜像（C-10 / Q-01 才做）。C-10 接入真实 backend 后：
-  #   (a) 删除本 service；
-  #   (b) 把 gateway/conf.d/heart-island.conf 的 upstream 改为 `server heart-island-app:8080;`。
-  backend-stub:
-    image: nginx:${NGINX_VERSION:-1.27-alpine}
-    container_name: heart-island-backend-stub
+  heart-island-app:
+    build:
+      context: .
+      dockerfile: docker/heart-island-app/Dockerfile
+      args:
+        JAVA_BUILD_IMAGE: ${JAVA_BUILD_IMAGE:-m.daocloud.io/docker.io/library/eclipse-temurin:21-jdk-jammy}
+        JAVA_RUNTIME_IMAGE: ${JAVA_RUNTIME_IMAGE:-m.daocloud.io/docker.io/library/eclipse-temurin:21-jre-jammy}
+    image: heart-island-app:local
     restart: unless-stopped
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    environment:
+      APP_ENVIRONMENT: ${APP_ENVIRONMENT:-local}
+      SERVER_PORT: 8080
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-heart_island}?useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=utf8&connectionTimeZone=UTC
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_APP_USER:-heart_island_app}
+      SPRING_FLYWAY_ENABLED: "false"
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-heart_island_redis_dev_pw}
+      STORAGE_ROOT: ${STORAGE_ROOT:-/var/lib/heart-island/storage}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5173}
+      HEART_ISLAND_SECURITY_JWT_SECRET: ${HEART_ISLAND_SECURITY_JWT_SECRET:-heart-island-dev-jwt-secret-do-not-use-in-production-32B}
+      HEART_ISLAND_CRYPTO_CURRENT_KEY_VERSION: ${HEART_ISLAND_CRYPTO_CURRENT_KEY_VERSION:-v1}
+    secrets:
+      - source: mysql_app_password
+        target: spring.datasource.password
+      - source: crypto_master_key_v1
+        target: heart-island.crypto.keys.v1
     volumes:
-      - ./gateway/stub/nginx.conf:/etc/nginx/nginx.conf:ro
+      - app-storage:/var/lib/heart-island/storage
     networks:
       - heart-island-net
-    # 不暴露 host 端口；只在 compose 网络内可达，避免与本地 mvnw 跑的 backend 端口冲突。
 
   # 心岛网关 Nginx（plan §8：HTTP/API + WebSocket 代理、粗限流、Trace 透传、安全头）。
   nginx:
     image: nginx:${NGINX_VERSION:-1.27-alpine}
-    container_name: heart-island-nginx
     restart: unless-stopped
     depends_on:
-      - backend-stub
+      heart-island-app:
+        condition: service_started
     ports:
       - "${GATEWAY_PORT:-8080}:80"
     volumes:
@@ -159,9 +181,11 @@ services:
 
 volumes:
   mysql-data:
-    name: heart-island-dev-mysql-data
+    name: ${COMPOSE_PROJECT_NAME:-heart-island-dev}-mysql-data
   redis-data:
-    name: heart-island-dev-redis-data
+    name: ${COMPOSE_PROJECT_NAME:-heart-island-dev}-redis-data
+  app-storage:
+    name: ${COMPOSE_PROJECT_NAME:-heart-island-dev}-app-storage
 
 secrets:
   mysql_root_password:
@@ -170,8 +194,10 @@ secrets:
     environment: MYSQL_MIGRATION_PASSWORD
   mysql_app_password:
     environment: MYSQL_APP_PASSWORD
+  crypto_master_key_v1:
+    environment: HEART_ISLAND_CRYPTO_KEYS_V1
 
 networks:
   heart-island-net:
-    name: heart-island-dev-net
+    name: ${COMPOSE_PROJECT_NAME:-heart-island-dev}-net
     driver: bridge

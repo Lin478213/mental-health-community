@@ -21,15 +21,11 @@ The readiness endpoint is `http://localhost:8080/api/actuator/health/readiness` 
 
 Copy values from `.env.example` into the process environment. Do not commit `.env` or real secrets.
 
-For local Docker-backed infrastructure after I-01B:
+For the complete local Docker deployment, copy `.env.example` to `.env` and run:
 
 ```powershell
-docker compose up -d mysql redis nginx
-docker compose --profile migrate up --abort-on-container-exit db-migrate
-
-$env:SPRING_DATASOURCE_URL='jdbc:mysql://localhost:3306/heart_island?useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=utf8&connectionTimeZone=UTC'
-$env:SPRING_DATASOURCE_USERNAME='heart_island_app'
-$env:SPRING_DATASOURCE_PASSWORD='heart_island_app_dev_pw'
-$env:SPRING_FLYWAY_ENABLED='false'
-.\mvnw.cmd -pl backend/heart-island-app spring-boot:run
+docker compose up --build -d
+Invoke-WebRequest http://localhost:8080/api/actuator/health
 ```
+
+`db-migrate` runs the complete Flyway set before `heart-island-app` starts. The Nginx gateway is the only exposed application entry point; MySQL and Redis ports are present for local diagnostics only.
