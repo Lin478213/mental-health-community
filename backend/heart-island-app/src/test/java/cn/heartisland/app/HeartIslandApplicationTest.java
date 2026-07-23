@@ -18,6 +18,8 @@ import cn.heartisland.common.security.bootstrap.BootstrapSuperAdmin;
 import cn.heartisland.common.security.bootstrap.SuperAdminBootstrapProbe;
 import cn.heartisland.common.scheduling.service.ScheduledTaskExecutor;
 import cn.heartisland.common.web.error.GlobalExceptionHandler;
+import cn.heartisland.common.security.auth.AuthenticatedUser;
+import cn.heartisland.messaging.service.MessagingService;
 import cn.heartisland.user.service.UserAccountService;
 import com.baomidou.mybatisplus.core.incrementer.DefaultIdentifierGenerator;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -48,6 +50,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.sql.DatabaseMetaData;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -134,6 +137,9 @@ class HeartIslandApplicationTest {
 
     @Autowired
     private UserAccountService userAccountService;
+
+    @Autowired
+    private MessagingService messagingService;
 
     @Test
     void healthEndpointReportsApplicationUp() {
@@ -261,7 +267,8 @@ class HeartIslandApplicationTest {
                 "20260723110000",
                 "20260723120000",
                 "20260723130000",
-                "20260723140000"
+                "20260723140000",
+                "20260723150000"
         );
 
         var outboxColumns = jdbcTemplate.queryForList(
@@ -297,6 +304,78 @@ class HeartIslandApplicationTest {
                 "run_id", "task_id", "trigger_type", "status", "processed_count",
                 "trace_id", "last_error_code", "started_at", "finished_at"
         );
+
+        var messagingTables = jdbcTemplate.queryForList(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() " +
+                        "AND table_name IN ('direct_message_request', 'direct_conversation', 'direct_conversation_participant', " +
+                        "'direct_message', 'user_block', 'message_report')",
+                String.class
+        );
+        assertThat(messagingTables).containsExactlyInAnyOrder(
+                "direct_message_request", "direct_conversation", "direct_conversation_participant",
+                "direct_message", "user_block", "message_report"
+        );
+    }
+
+    @Test
+    void directMessagingWorkflowEnforcesRequestGateParticipantsReadWatermarkAndIdempotency() throws Exception {
+        String suffix = Long.toString(System.nanoTime());
+        String aliceEmail = "messaging-alice-" + suffix + "@example.test";
+        String bobEmail = "messaging-bob-" + suffix + "@example.test";
+        String outsiderEmail = "messaging-outsider-" + suffix + "@example.test";
+        String password = "MessagingPass123!";
+        long aliceId = registerAndGetId(aliceEmail, password, "Alice");
+        long bobId = registerAndGetId(bobEmail, password, "Bob");
+        registerAndGetId(outsiderEmail, password, "Outsider");
+        String aliceToken = accessToken(login(aliceEmail, password));
+        String bobToken = accessToken(login(bobEmail, password));
+        String outsiderToken = accessToken(login(outsiderEmail, password));
+
+        HttpResponse<String> request = apiRequest("POST", "/conversations/requests",
+                json(Map.of("recipientId", Long.toString(bobId), "greeting", "Hello safely")), aliceToken, null, null);
+        assertThat(request.statusCode()).withFailMessage(request.body()).isEqualTo(200);
+        long requestId = body(request).at("/data/id").asLong();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM direct_conversation WHERE pair_key = UNHEX(SHA2(CONCAT(LEAST(?, ?), ':', GREATEST(?, ?)), 256))", Integer.class,
+                aliceId, bobId, aliceId, bobId)).isZero();
+
+        HttpResponse<String> accepted = apiRequest("POST", "/conversations/requests/" + requestId + "/accept",
+                null, bobToken, null, null);
+        assertThat(accepted.statusCode()).withFailMessage(accepted.body()).isEqualTo(200);
+        long conversationId = body(accepted).at("/data/id").asLong();
+        AuthenticatedUser alice = new AuthenticatedUser(aliceId, Set.of("USER"), 1L);
+        MessagingService.MessageView sent = messagingService.send(conversationId, alice, "00000000-0000-0000-0000-000000000001", "first message");
+        MessagingService.MessageView retried = messagingService.send(conversationId, alice, sent.clientMessageId(), "different retry body");
+        assertThat(retried.id()).isEqualTo(sent.id());
+        assertThat(retried.body()).isEqualTo("first message");
+
+        HttpResponse<String> history = apiRequest("GET", "/conversations/" + conversationId + "/messages?limit=10",
+                null, bobToken, null, null);
+        assertThat(history.statusCode()).withFailMessage(history.body()).isEqualTo(200);
+        assertThat(body(history).at("/data/0/body").asText()).isEqualTo("first message");
+        HttpResponse<String> forbiddenHistory = apiRequest("GET", "/conversations/" + conversationId + "/messages",
+                null, outsiderToken, null, null);
+        assertThat(forbiddenHistory.statusCode()).isEqualTo(403);
+
+        HttpResponse<String> read = apiRequest("POST", "/conversations/" + conversationId + "/read",
+                json(Map.of("seq", "1")), bobToken, null, null);
+        assertThat(read.statusCode()).withFailMessage(read.body()).isEqualTo(204);
+        assertThat(jdbcTemplate.queryForObject("SELECT last_read_seq FROM direct_conversation_participant WHERE conversation_id = ? AND user_id = ?", Long.class,
+                conversationId, bobId)).isEqualTo(1L);
+
+        HttpResponse<String> block = apiRequest("PUT", "/users/" + aliceId + "/block", null, bobToken, null, null);
+        assertThat(block.statusCode()).isEqualTo(204);
+        HttpResponse<String> blockedRequest = apiRequest("POST", "/conversations/requests",
+                json(Map.of("recipientId", Long.toString(bobId), "greeting", "blocked")), aliceToken, null, null);
+        assertThat(blockedRequest.statusCode()).isEqualTo(403);
+
+        HttpResponse<String> report = apiRequest("POST", "/messages/" + sent.id() + "/report",
+                json(Map.of("reason", "HARASSMENT", "description", "test report")), bobToken, null, null);
+        HttpResponse<String> duplicateReport = apiRequest("POST", "/messages/" + sent.id() + "/report",
+                json(Map.of("reason", "HARASSMENT", "description", "same report")), bobToken, null, null);
+        assertThat(report.statusCode()).isEqualTo(204);
+        assertThat(duplicateReport.statusCode()).isEqualTo(204);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM message_report WHERE message_id = ? AND reporter_id = ?", Integer.class,
+                Long.parseLong(sent.id()), bobId)).isEqualTo(1);
     }
 
     @Test

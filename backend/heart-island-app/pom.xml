@@ -112,6 +112,11 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
+            <groupId>cn.heartisland</groupId>
+            <artifactId>messaging</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <groupId>io.micrometer</groupId>
             <artifactId>micrometer-tracing-bridge-otel</artifactId>
         </dependency>

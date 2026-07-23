@@ -32,6 +32,7 @@
         <module>backend/user</module>
         <module>backend/community</module>
         <module>backend/moderation</module>
+        <module>backend/messaging</module>
     </modules>
 
     <!--

@@ -6,9 +6,9 @@
 |---|---|
 | 产品名称 | 心岛 |
 | 文档类型 | 后端、通用模块、网关模块开发计划 |
-| 文档版本 | v2.3-development |
+| 文档版本 | v2.9-development |
 | 创建日期 | 2026-07-21 |
-| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A、C-05、C-06、I-02A、C-07、C-08、C-09、C-10、I-01B、U-01、U-02、M-01、M-02、M-03 已完成；下一单元为 R-01 |
+| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A、C-05、C-06、I-02A、C-07、C-08、C-09、C-10、I-01B、U-01、U-02、M-01、M-02、M-03、R-01 已完成；下一单元为 I-02B |
 | 关联文档 | `docs/PRD.md`、`docs/design.md`、`docs/apidesign.md`、`docs/database.md` |
 
 ## 2. 计划目标
@@ -169,8 +169,8 @@ docs/
 | M-01 | `community` | 已完成 | U-02 | 帖子、匿名入口、图片、话题、一级评论、互动和关注 | 规范化话题、情绪标签、图片绑定、不可编辑、软删除、所有权和唯一关系约束通过；真实 MySQL/HTTP 应用测试 13 个通过 |
 | M-02 | `moderation` | 已完成 | M-01 | 规则检测、隔离、举报、审核、禁言、封禁、危机事件 | 规则命中自动隔离/危机事件、举报合并、审核状态机、志愿者权限、禁言时长、封禁 token 撤销和危机备注通过；真实 MySQL/HTTP 应用测试 14 个通过 |
 | M-03 | `moderation` | 已完成 | M-02 | 匿名关联、解锁申请、超管审批、一次性查看 | 管理员申请绑定危机事件、超管二次认证批准、10 分钟一次性授权、成功/失败/重复查看全量记录通过；真实 MySQL/HTTP 应用测试 14 个通过 |
-| R-01 | `messaging` | 进行中 | M-03 | 私信请求、会话、消息、已读、屏蔽和举报 | 请求门禁关闭；接受前限发；非参与者无法访问或订阅 |
-| I-02B | `gateway` | 待开始 | R-01 | WebSocket 代理、Origin 白名单、握手限流和长连接配置 | 经 Nginx 完成 CONNECT/SEND/SUBSCRIBE、心跳和断线重连 |
+| R-01 | `messaging` | 已完成 | M-03 | 私信请求、会话、消息、已读、屏蔽和举报 | 请求门禁关闭；接受前限发；非参与者无法访问或订阅；REST/真实 MySQL 验收通过，实时通道接入归 I-02B |
+| I-02B | `gateway` | 进行中 | R-01 | WebSocket 代理、Origin 白名单、握手限流和长连接配置 | 经 Nginx 完成 CONNECT/SEND/SUBSCRIBE、心跳和断线重连 |
 | R-02 | `messaging` | 待开始 | I-02B | 匿名问候、别名、加密消息、退出和到期清理 | 身份不外露，消息幂等，30 天清理任务幂等 |
 | S-01 | `counseling` | 待开始 | R-02 | 咨询师认证、补材料、主页、排班、单日调整和时间槽 | 重审规则、材料权限、60 天生成和调整幂等通过 |
 | S-02 | `counseling` | 待开始 | S-01 | 预约提交、接受、拒绝、取消和并发控制 | 真实 MySQL 行锁下同槽仅一个成功，24 小时规则通过 |
@@ -199,6 +199,8 @@ docs/
 | C-05 | `common-redis` 自动配置 + `CommonRedisProperties`（fallback 开关、本地桶/锁容量上限、failure 阈值与冷却）、`RateLimiter`（RedisRateLimiter Lua 固定窗口 + LocalTokenBucketRateLimiter + FallbackRateLimiter 协调）、`DistributedLock`（RedisDistributedLock SET NX + Lua owner-checked release/renew + LocalMutexLock + FallbackDistributedLock）、`AutoConfiguration.imports` 装配 | common-redis 18 个测试通过：`RedisCommonIntegrationTest`（真实 Redis 限流 allow/limit/窗口复位、Redis 分布式锁互斥与 owner-checked release/renew）、`LocalTokenBucketRateLimiterTest`/`LocalMutexLockTest`（本地降级与容量上限）、`FallbackRateLimiterTest`（Mockito 验证 DataAccessException 触发降级、成功重置计数、阈值后冷却跳过 primary、非 Redis 异常透传、本地桶容量→FALLBACK_UNAVAILABLE）；heart-island-app 增加 Testcontainers Redis `redis:7-alpine` 容器、`commonRedisBeansAreWiredAndFunctional` 应用级装配断言；`mvn clean verify` 全仓通过 | 本轮提交 | 业务模块上线时按 §6.11 限流基线各自接入；预约正确性仍只由 MySQL 行锁保证 |
 | C-06 | `common-security` AutoConfiguration + `CommonSecurityProperties`（JWT secret/TTL/bcrypt cost）、`AuthErrorCode`（AUTH-401/403 稳定错误码）、`PasswordHasher`（BCrypt）、`AccessTokenService`（JJWT 签发/验证 + `tokenVersion` 撤销 claim）、`RefreshTokenService`（opaque 令牌 + SHA-256 哈希 + 常量时间校验 + 家族/设备）、`ReauthTokenService`（5 分钟 user+operation 绑定凭证）、`AuthenticatedUser` principal + `JwtAuthenticationFilter`（两步验证：先签名/状态/shape，后 `TokenVersionResolver` 活态快照决定版本/角色）、`SecurityFilterChain`（stateless、CSRF disable、`/api/auth/**` 公开、`/api/actuator/health` 放行、其余需认证）、`SuperAdminBootstrapProbe` 接口（user 模块后注入） + `SuperAdminBootstrapRunner` 启动执行 | common-security 49 个测试通过含 `SecurityFilterChainIntegrationTest`（AutoConfiguration 装配、401 匿名拒绝、健康端点放行、有效 Bearer 通过）；heart-island-app 加 `commonSecurityBeansAreWiredAndFunctional` 装配断言验证四个核心服务 Bean 存在并端到端 issue/verify JWT；`mvn clean verify` 全仓通过 | 本轮提交 | `TokenVersionResolver` 由 U-01 user 模块实际注入；当前用回退匿名解析器以使 common-module 阶段自恰；STOMP `CONNECT` 鉴权仍由 R-01 接入同一 filter 与错误码；Refresh Token 家族撤销持久化仍归 U-01 |
 | I-02A | `gateway/nginx.conf`（events/http + include conf.d）、`gateway/conf.d/heart-island.conf`（upstream + `limit_req_zone` login 20r/m/refresh 10r/m + `limit_req_status 429` + `log_format heart_island_minimal` 不记 query/Cookie/Authorization/正文 + 五个安全头 + 静态前端 + `/api/` 反向代理 + `/api/auth/login` 与 `/api/auth/refresh` 精确匹配限流 location + `/api/files/images` `client_max_body_size 96m` + `/nginx-health` 自检）、`gateway/snippets/heart-island-proxy.conf`（Host/X-Real-IP/X-Forwarded-For/X-Forwarded-Proto/traceparent/tracestate 透传 + `proxy_pass_header X-Trace-Id` + HTTP 1.1 keepalive + 默认超时）、`gateway/html/index.html` 占位首页、`gateway/stub/nginx.conf` dev-only backend-stub 模拟 backend 回 200 + 固定 `X-Trace-Id` + `/api/echo-traceparent` 回显 `traceparent`；`docker-compose.yml` 加 `nginx` + `backend-stub` service；`gateway/README.md` 说明启动、验收命令与 C-10 时把 stub 换成真实 backend 的步骤 | docker compose 启动后 nginx 健康；`nginx -t` 输出 `syntax is ok / test is successful`；curl 根路径 200 且含全部五个安全头；`/api/...` 反向代理到 backend-stub 返回 `backend-stub-ok` 与响应头 `X-Trace-Id`；客户端 `traceparent` 经网关透传在响应体出现 `received-traceparent=00-...`；上传 >96 MB 返回 `413 Request Entity Too Large`；`/api/auth/login` 30 次 burst 测试中 22 次返回 `429`；access_log 仅记 `$remote_addr ... method uri status bytes rt=uct=trace_id=` 不含 query/Cookie/Authorization/正文 | 本轮提交 | WebSocket 转发 `/api/ws` → `/ws`、Origin 白名单、握手限流、心跳与长连接配置归 I-02B；真实 backend 镜像归 C-10/Q-01，到时把 upstream 从 `backend-stub:8080` 改为 `heart-island-app:8080` 并从 `docker-compose.yml` 删除 `backend-stub` service |
+
+| R-01 | `messaging` | 已完成 | M-03 | `MessagingService`、`MessagingConfiguration`、私信请求/会话/参与者/消息/屏蔽/举报迁移、REST 请求与历史接口 | 应用级真实 MySQL/HTTP 测试 15 个通过：接受前无会话、接受后建会话、非参与者 403、消息序号与 `clientMessageId` 幂等、已读水位、屏蔽门禁、举报幂等；消息正文写入边界保留给后续 STOMP/I-02B |
 
 ### 5.6 PRD 后端覆盖矩阵
 
@@ -831,3 +833,4 @@ Redis 不可用时，单体应用切换到有容量上限和过期时间的本�
 | 2026-07-23 | v2.6-development | M-01 完成：社区帖子、匿名身份加密关联、图片上传与本人绑定、规范化话题、情绪标签、一级评论软删除、点赞/收藏/关注幂等关系；空库迁移与真实 MySQL/HTTP 应用测试 13 个通过 | `6e34cdf` |
 | 2026-07-23 | v2.7-development | M-02 完成：规则命中自动隔离、审核案件、举报合并、审核动作、志愿者禁言时长约束、管理员封禁与 token/刷新会话撤销、危机事件和不可变备注；真实 MySQL/HTTP 应用测试 14 个通过 | `3bdb925` |
 | 2026-07-23 | v2.8-development | M-03 完成：管理员匿名身份解锁申请、危机事件范围校验、超管二次认证批准、10 分钟一次性授权、AES-GCM AAD 解密、过期/重复/失败查看记录和审计；真实 MySQL/HTTP 应用测试 14 个通过 | `0a0bf86` |
+| 2026-07-23 | v2.9-development | R-01 完成：普通私信请求状态机、接受后会话、参与者隔离、消息序号与客户端 ID 幂等、已读水位、屏蔽关闭会话、消息举报幂等；新增 messaging AutoConfiguration、REST 请求/历史/已读/屏蔽/举报接口和 `20260723150000` 迁移；真实 MySQL/Redis 应用测试 15 个通过；下一步进入 I-02B WebSocket 网关 | 待提交 |
