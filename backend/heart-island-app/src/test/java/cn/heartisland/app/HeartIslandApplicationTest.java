@@ -14,8 +14,14 @@ import cn.heartisland.common.security.token.AccessTokenService;
 import cn.heartisland.common.security.token.HeartIslandRoles;
 import cn.heartisland.common.security.token.RefreshTokenService;
 import cn.heartisland.common.security.token.ReauthTokenService;
+import cn.heartisland.common.security.bootstrap.BootstrapSuperAdmin;
+import cn.heartisland.common.security.bootstrap.SuperAdminBootstrapProbe;
 import cn.heartisland.common.scheduling.service.ScheduledTaskExecutor;
 import cn.heartisland.common.web.error.GlobalExceptionHandler;
+import cn.heartisland.user.service.UserAccountService;
+import com.baomidou.mybatisplus.core.incrementer.DefaultIdentifierGenerator;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.propagation.Propagator;
@@ -122,6 +128,12 @@ class HeartIslandApplicationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private UserAccountService userAccountService;
 
     @Test
     void healthEndpointReportsApplicationUp() {
@@ -244,7 +256,8 @@ class HeartIslandApplicationTest {
                 "20260721090200",
                 "20260721120000",
                 "20260722162000",
-                "20260722170000"
+                "20260722170000",
+                "20260723100000"
         );
 
         var outboxColumns = jdbcTemplate.queryForList(
@@ -322,5 +335,136 @@ class HeartIslandApplicationTest {
                 .matches("[0-9a-f]{32}")
                 .isNotEqualTo("00000000000000000000000000000000")
         );
+    }
+
+    @Test
+    void userAuthenticationContractEnforcesRefreshRotationTemporaryPasswordAndSessionRevocation() throws Exception {
+        String suffix = Long.toUnsignedString(System.nanoTime());
+        String adminEmail = "admin-" + suffix + "@example.com";
+        String targetEmail = "target-" + suffix + "@example.com";
+        String originalPassword = "Original-Password-123";
+
+        HttpResponse<String> registerAdmin = apiRequest("POST", "/auth/register", json(Map.of(
+                "email", adminEmail, "password", originalPassword, "nickname", "Admin")), null, null, null);
+        HttpResponse<String> registerTarget = apiRequest("POST", "/auth/register", json(Map.of(
+                "email", targetEmail, "password", originalPassword, "nickname", "Target")), null, null, null);
+        assertThat(registerAdmin.statusCode()).isEqualTo(200);
+        assertThat(registerTarget.statusCode()).isEqualTo(200);
+        long adminId = body(registerAdmin).at("/data/id").asLong();
+        long targetId = body(registerTarget).at("/data/id").asLong();
+
+        jdbcTemplate.update("""
+                INSERT INTO user_role (id, user_id, role_id, granted_by, granted_at, created_at)
+                SELECT ?, ?, id, NULL, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) FROM role WHERE code = 'ADMIN'
+                """, DefaultIdentifierGenerator.getInstance().nextId(null), adminId);
+
+        HttpResponse<String> adminLogin = login(adminEmail, originalPassword);
+        HttpResponse<String> targetLogin = login(targetEmail, originalPassword);
+        String adminAccessToken = accessToken(adminLogin);
+        String targetOldAccessToken = accessToken(targetLogin);
+        String targetRefreshCookie = refreshCookie(targetLogin);
+        assertThat(adminLogin.headers().firstValue("set-cookie")).hasValueSatisfying(cookie -> {
+            assertThat(cookie).contains("HttpOnly", "SameSite=Lax", "Path=/api/auth");
+            assertThat(cookie).doesNotContain("Secure");
+        });
+
+        HttpResponse<String> refreshed = apiRequest("POST", "/auth/refresh", null, null, targetRefreshCookie,
+                "http://localhost:5173");
+        assertThat(refreshed.statusCode()).isEqualTo(200);
+        String rotatedCookie = refreshCookie(refreshed);
+        HttpResponse<String> reused = apiRequest("POST", "/auth/refresh", null, null, targetRefreshCookie,
+                "http://localhost:5173");
+        assertThat(reused.statusCode()).isEqualTo(401);
+        assertThat(body(reused).at("/code").asText()).isEqualTo("AUTH-401-004");
+        HttpResponse<String> familyRevoked = apiRequest("POST", "/auth/refresh", null, null, rotatedCookie,
+                "http://localhost:5173");
+        assertThat(familyRevoked.statusCode()).isEqualTo(401);
+
+        HttpResponse<String> temporaryReset = apiRequest("POST", "/admin/users/" + targetId + "/temporary-password",
+                json(Map.of("reason", "account recovery verification")), adminAccessToken, null, null);
+        assertThat(temporaryReset.statusCode()).isEqualTo(200);
+        String temporaryPassword = body(temporaryReset).at("/data/temporaryPassword").asText();
+        assertThat(temporaryPassword).hasSize(20);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_log WHERE actor_id = ? AND action = ? AND resource_id = ?",
+                Integer.class, adminId, "TEMPORARY_PASSWORD_RESET", Long.toString(targetId))).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_log WHERE action = ? AND resource_id = ? AND role_snapshot LIKE ?",
+                Integer.class, "TEMPORARY_PASSWORD_RESET", Long.toString(targetId), "%" + temporaryPassword + "%")).isZero();
+
+        HttpResponse<String> revokedAccess = apiRequest("GET", "/users/me", null, targetOldAccessToken, null, null);
+        assertThat(revokedAccess.statusCode()).isEqualTo(401);
+        HttpResponse<String> temporaryLogin = login(targetEmail, temporaryPassword);
+        String temporaryAccessToken = accessToken(temporaryLogin);
+        assertThat(body(temporaryLogin).at("/data/mustChangePassword").asBoolean()).isTrue();
+        HttpResponse<String> blockedProfile = apiRequest("GET", "/users/me", null, temporaryAccessToken, null, null);
+        assertThat(blockedProfile.statusCode()).withFailMessage(blockedProfile.body()).isEqualTo(403);
+        assertThat(body(blockedProfile).at("/code").asText()).isEqualTo("AUTH-403-001");
+
+        String replacementPassword = "Replacement-Password-123";
+        HttpResponse<String> changed = apiRequest("POST", "/users/me/password", json(Map.of(
+                "currentPassword", temporaryPassword, "newPassword", replacementPassword)), temporaryAccessToken, null, null);
+        assertThat(changed.statusCode()).isEqualTo(204);
+        assertThat(changed.headers().firstValue("set-cookie")).hasValueSatisfying(cookie -> assertThat(cookie).contains("Max-Age=0"));
+        HttpResponse<String> normalLogin = login(targetEmail, replacementPassword);
+        assertThat(body(normalLogin).at("/data/mustChangePassword").asBoolean()).isFalse();
+        assertThat(apiRequest("GET", "/users/me", null, accessToken(normalLogin), null, null).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void superAdminBootstrapIsOneShotAndAuditedWithoutRecordingSecret() {
+        String suffix = Long.toUnsignedString(System.nanoTime());
+        String email = "bootstrap-" + suffix + "@example.com";
+        String secret = "Bootstrap-Only-For-Test-123";
+        SuperAdminBootstrapProbe.Outcome created = userAccountService.bootstrapSuperAdmin(new BootstrapSuperAdmin(email, secret));
+        SuperAdminBootstrapProbe.Outcome repeated = userAccountService.bootstrapSuperAdmin(new BootstrapSuperAdmin(email, secret));
+
+        assertThat(created.status()).isEqualTo(SuperAdminBootstrapProbe.Status.CREATED);
+        assertThat(repeated.status()).isEqualTo(SuperAdminBootstrapProbe.Status.ALREADY_PRESENT);
+        assertThat(repeated.userId()).isEqualTo(created.userId());
+        assertThat(jdbcTemplate.queryForList("""
+                SELECT r.code FROM user_role ur JOIN role r ON r.id = ur.role_id
+                 WHERE ur.user_id = ? AND ur.revoked_at IS NULL
+                """, String.class, created.userId())).containsExactlyInAnyOrder("USER", "SUPER_ADMIN");
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_log WHERE action = ? AND actor_id IS NULL AND role_snapshot LIKE ?",
+                Integer.class, "SUPER_ADMIN_BOOTSTRAP", "%SYSTEM_BOOTSTRAP%")).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_log WHERE action = ? AND role_snapshot LIKE ?",
+                Integer.class, "SUPER_ADMIN_BOOTSTRAP", "%" + secret + "%")).isZero();
+    }
+
+    private HttpResponse<String> login(String email, String password) throws Exception {
+        HttpResponse<String> response = apiRequest("POST", "/auth/login", json(Map.of("email", email, "password", password)),
+                null, null, null);
+        assertThat(response.statusCode()).isEqualTo(200);
+        return response;
+    }
+
+    private HttpResponse<String> apiRequest(String method, String path, String requestBody, String accessToken,
+                                            String cookie, String origin) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api" + path))
+                .header("Accept", "application/json");
+        if (accessToken != null) request.header("Authorization", "Bearer " + accessToken);
+        if (cookie != null) request.header("Cookie", cookie);
+        if (origin != null) request.header("Origin", origin);
+        if (requestBody != null) {
+            request.header("Content-Type", "application/json").method(method, HttpRequest.BodyPublishers.ofString(requestBody));
+        } else {
+            request.method(method, HttpRequest.BodyPublishers.noBody());
+        }
+        return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private JsonNode body(HttpResponse<String> response) throws Exception {
+        return objectMapper.readTree(response.body());
+    }
+
+    private String accessToken(HttpResponse<String> response) throws Exception {
+        return body(response).at("/data/accessToken").asText();
+    }
+
+    private String refreshCookie(HttpResponse<String> response) {
+        return response.headers().firstValue("set-cookie").orElseThrow().split(";", 2)[0];
+    }
+
+    private String json(Map<String, String> value) throws Exception {
+        return objectMapper.writeValueAsString(value);
     }
 }

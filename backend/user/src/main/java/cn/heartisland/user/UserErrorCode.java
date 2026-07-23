@@ -7,7 +7,8 @@ public enum UserErrorCode implements ErrorCode {
     ACCOUNT_NOT_FOUND("USER-404-001", "用户不存在"),
     ACCOUNT_DISABLED("USER-403-001", "账号不可用"),
     INVALID_CREDENTIALS("USER-401-001", "邮箱或密码错误"),
-    CURRENT_PASSWORD_INVALID("USER-401-002", "当前密码错误");
+    CURRENT_PASSWORD_INVALID("USER-401-002", "当前密码错误"),
+    TEMPORARY_PASSWORD_EXPIRED("USER-401-003", "临时密码已过期，请联系管理员重新设置");
 
     private final String code;
     private final String message;

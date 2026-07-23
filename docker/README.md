@@ -40,6 +40,15 @@ I-01A 已存在的数据卷不会重新执行 MySQL 首启账号脚本。升级�
 
 `.env` 是唯一凭据来源。MySQL root / migration / app 三个密码通过 Compose top-level `secrets` 从环境变量映射到 `/run/secrets/*`，容器只读取文件，不把密码烘焙进镜像。Redis 仍沿用环境变量驱动的本地开发密码。
 
+## 首个超级管理员
+
+后端运行时会可选导入 `/run/secrets/` 的 Spring configtree。生产部署仅在首次空库启动时挂载两个一次性 Secret，并将其 target 文件名设为：
+
+- `heart-island.security.bootstrap.super-admin.email`
+- `heart-island.security.bootstrap.super-admin.password`
+
+引导组件只会在没有活跃 `SUPER_ADMIN` 角色时创建账号，使用 BCrypt 入库并强制首次改密；成功后应移除这两个 Secret。任何运行日志、审计事件、数据库表和命令输出均不得包含该密码。当前 Compose 不包含后端服务，因此不把超级管理员凭据写进 `.env` 或基础设施容器；后端镜像编排接入时必须使用上述 target 名称挂载 Secret。
+
 ## 账号模型
 
 - `root`：仅 MySQL 首次空卷初始化使用，不提供给应用或 Flyway；首启脚本会清空 app 账号权限。

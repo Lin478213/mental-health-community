@@ -2,6 +2,8 @@ package cn.heartisland.common.security.config;
 
 import cn.heartisland.common.security.auth.JwtAuthenticationFilter;
 import cn.heartisland.common.security.auth.TokenVersionResolver;
+import cn.heartisland.common.security.auth.AuthenticatedRequestPolicy;
+import cn.heartisland.common.security.AuthErrorCode;
 import cn.heartisland.common.security.bootstrap.BootstrapSuperAdmin;
 import cn.heartisland.common.security.bootstrap.SuperAdminBootstrapProbe;
 import cn.heartisland.common.security.bootstrap.SuperAdminBootstrapRunner;
@@ -26,6 +28,8 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 
 /**
  * Auto-configuration surfaced through
@@ -94,7 +98,8 @@ public class CommonSecurityAutoConfiguration {
     @ConditionalOnMissingBean(JwtAuthenticationFilter.class)
     public JwtAuthenticationFilter jwtAuthenticationFilter(AccessTokenService accessTokenService,
                                                           ObjectProvider<TokenVersionResolver> resolverProvider,
-                                                          ObjectProvider<AuthenticationFailureHandler> failureHandlerProvider) {
+                                                          ObjectProvider<AuthenticationFailureHandler> failureHandlerProvider,
+                                                          ObjectProvider<AuthenticatedRequestPolicy> requestPolicyProvider) {
         TokenVersionResolver resolver = resolverProvider.getIfAvailable();
         if (resolver == null) {
             log.debug("TokenVersionResolver not registered; JWT filter is inert (no resolver → no auth)");
@@ -105,7 +110,20 @@ public class CommonSecurityAutoConfiguration {
                     true);
         }
         AuthenticationFailureHandler failureHandler = failureHandlerProvider.getIfAvailable();
-        return new JwtAuthenticationFilter(accessTokenService, resolver, failureHandler);
+        return new JwtAuthenticationFilter(accessTokenService, resolver, failureHandler, requestPolicyProvider);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(AuthenticationFailureHandler.class)
+    public AuthenticationFailureHandler jwtAuthenticationFailureHandler() {
+        return (request, response, exception) -> {
+            String code = exception.getMessage();
+            AuthErrorCode error = java.util.Arrays.stream(AuthErrorCode.values())
+                    .filter(candidate -> candidate.code().equals(code))
+                    .findFirst()
+                    .orElse(AuthErrorCode.TOKEN_INVALID);
+            JwtAuthenticationFilter.renderError(response, HttpStatus.UNAUTHORIZED.value(), error);
+        };
     }
 
     /**
@@ -116,25 +134,47 @@ public class CommonSecurityAutoConfiguration {
     @ConditionalOnMissingBean(SecurityFilterChain.class)
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
                                                     JwtAuthenticationFilter jwtAuthenticationFilter,
-                                                    CommonSecurityProperties props) throws Exception {
+                                                    CommonSecurityProperties props,
+                                                    ObjectProvider<AuthenticatedRequestPolicy> requestPolicyProvider) throws Exception {
         // Default order: place our filter ahead of the standard username/password filter.
         http
-            .securityMatcher("/api/**")
+            // Match after the servlet context path is removed. This keeps the chain active
+            // both for the production app (context path /api) and standalone module tests.
+            .securityMatcher("/**")
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                     .requestMatchers(
                             "/api/actuator/health/**",
+                            "/actuator/health/**",
+                            "/error",
                             "/api/auth/login",
+                            "/auth/login",
                             "/api/auth/register",
+                            "/auth/register",
                             "/api/auth/refresh",
+                            "/auth/refresh",
                             // OpenAPI and actuator info are deliberately public per plan §5.8
                             "/v3/api-docs/**",
                             "/api/v3/api-docs/**",
+                            "/v3/api-docs/**",
                             "/swagger-ui/**",
                             "/swagger-ui.html"
                     ).permitAll()
-                    .anyRequest().authenticated())
+                    .anyRequest().access((authentication, context) -> {
+                        var current = authentication.get();
+                        if (current == null || !current.isAuthenticated()
+                                || current instanceof AnonymousAuthenticationToken) {
+                            return new AuthorizationDecision(false);
+                        }
+                        if (current.getPrincipal() instanceof cn.heartisland.common.security.auth.AuthenticatedUser user) {
+                            AuthenticatedRequestPolicy policy = requestPolicyProvider.getIfAvailable();
+                            if (policy != null && !policy.permits(user, context.getRequest())) {
+                                return new AuthorizationDecision(false);
+                            }
+                        }
+                        return new AuthorizationDecision(true);
+                    }))
             .exceptionHandling(eh -> eh
                     .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
             .addFilterBefore(jwtAuthenticationFilter,

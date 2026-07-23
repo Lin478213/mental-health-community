@@ -1,6 +1,10 @@
 package cn.heartisland.user.config;
 
 import cn.heartisland.common.security.auth.TokenVersionResolver;
+import cn.heartisland.common.security.auth.AuthenticatedRequestPolicy;
+import cn.heartisland.common.security.bootstrap.BootstrapSuperAdmin;
+import cn.heartisland.common.security.bootstrap.SuperAdminBootstrapProbe;
+import cn.heartisland.common.log.audit.TransactionalAuditService;
 import cn.heartisland.common.core.trace.TraceContextView;
 import cn.heartisland.common.security.password.PasswordHasher;
 import cn.heartisland.common.security.token.AccessTokenService;
@@ -11,15 +15,20 @@ import cn.heartisland.user.session.JdbcRefreshSessionRepository;
 import cn.heartisland.user.session.RefreshSessionRepository;
 import cn.heartisland.user.session.RefreshSessionService;
 import cn.heartisland.user.web.AuthController;
+import cn.heartisland.user.web.AdminUserController;
 import cn.heartisland.user.web.UserProfileController;
 import com.baomidou.mybatisplus.core.incrementer.DefaultIdentifierGenerator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.function.LongSupplier;
 
 @AutoConfiguration
+@EnableMethodSecurity
 public class UserConfiguration {
     @Bean
     LongSupplier userIdGenerator() {
@@ -35,7 +44,8 @@ public class UserConfiguration {
     @Bean
     TokenVersionResolver tokenVersionResolver(UserRepository users) {
         return userId -> users.findById(userId)
-                .map(user -> new TokenVersionResolver.Snapshot(user.tokenVersion(), user.roles(), user.enabled()))
+                .map(user -> new TokenVersionResolver.Snapshot(user.tokenVersion(), user.roles(), user.enabled(),
+                        user.mustChangePassword()))
                 .orElseGet(TokenVersionResolver::unknown);
     }
 
@@ -54,8 +64,10 @@ public class UserConfiguration {
     @Bean
     UserAccountService userAccountService(UserRepository users, PasswordHasher passwordHasher,
                                           AccessTokenService accessTokens, LongSupplier userIdGenerator,
-                                          RefreshSessionService sessions) {
-        return new UserAccountService(users, passwordHasher, accessTokens, userIdGenerator, sessions);
+                                          RefreshSessionService sessions, TransactionalAuditService auditService,
+                                          TraceContextView traceContext) {
+        return new UserAccountService(users, passwordHasher, accessTokens, userIdGenerator, sessions, auditService,
+                traceContext);
     }
 
     @Bean
@@ -68,5 +80,41 @@ public class UserConfiguration {
     @Bean
     UserProfileController userProfileController(UserAccountService accounts, TraceContextView traceContext) {
         return new UserProfileController(accounts, traceContext);
+    }
+
+    @Bean
+    AdminUserController adminUserController(UserAccountService accounts, TraceContextView traceContext) {
+        return new AdminUserController(accounts, traceContext);
+    }
+
+    @Bean
+    AuthenticatedRequestPolicy mustChangePasswordPolicy() {
+        return new AuthenticatedRequestPolicy() {
+            @Override
+            public boolean permits(cn.heartisland.common.security.auth.AuthenticatedUser user,
+                                   jakarta.servlet.http.HttpServletRequest request) {
+                return !user.mustChangePassword()
+                        || ("POST".equals(request.getMethod()) && "/api/users/me/password".equals(request.getRequestURI()))
+                        || ("POST".equals(request.getMethod()) && "/api/auth/logout".equals(request.getRequestURI()));
+            }
+
+            @Override
+            public cn.heartisland.common.core.error.ErrorCode denialErrorCode() {
+                return cn.heartisland.common.security.AuthErrorCode.MUST_CHANGE_PASSWORD;
+            }
+        };
+    }
+
+    @Bean
+    @ConditionalOnProperty(prefix = "heart-island.security.bootstrap.super-admin", name = {"email", "password"})
+    BootstrapSuperAdmin bootstrapSuperAdmin(
+            @Value("${heart-island.security.bootstrap.super-admin.email}") String email,
+            @Value("${heart-island.security.bootstrap.super-admin.password}") String password) {
+        return new BootstrapSuperAdmin(email, password);
+    }
+
+    @Bean
+    SuperAdminBootstrapProbe superAdminBootstrapProbe(UserAccountService accounts) {
+        return accounts::bootstrapSuperAdmin;
     }
 }

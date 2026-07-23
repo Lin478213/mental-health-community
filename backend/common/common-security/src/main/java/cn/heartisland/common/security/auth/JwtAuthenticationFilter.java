@@ -1,6 +1,8 @@
 package cn.heartisland.common.security.auth;
 
 import cn.heartisland.common.security.AuthErrorCode;
+import cn.heartisland.common.core.error.ErrorCode;
+import cn.heartisland.common.core.trace.TraceId;
 import cn.heartisland.common.security.token.AccessClaims;
 import cn.heartisland.common.security.token.AccessTokenService;
 import cn.heartisland.common.security.token.InvalidAccessTokenException;
@@ -10,6 +12,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -42,12 +45,9 @@ import java.util.stream.Collectors;
  *       source of truth is the persisted snapshot).</li>
  * </ol>
  *
- * <p>The filter does <em>not</em> render error bodies. Failure paths raise
- * {@link InvalidAccessTokenException}; common-web's {@code GlobalExceptionHandler} renders
- * the standard {@link cn.heartisland.common.core.response.ApiResponse} envelope. The
- * injected {@link AuthenticationFailureHandler} (optional, may be {@code null}) lets the
- * user module cloth the failure as a STOMP {@code CONNECT} rejection without going through
- * the servlet error handler.
+ * <p>Invalid token paths raise {@link InvalidAccessTokenException}; common-web renders the
+ * standard envelope. A business request policy may instead reject an already-authenticated
+ * request directly so its stable authorization error reaches the client before dispatch.
  *
  * <p>Reauthentication tokens are explicitly NOT accepted here — only the reauth plumbing
  * in the admin module reads {@code X-Reauth-Token}, and always together with a valid
@@ -63,13 +63,22 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final AccessTokenService accessTokenService;
     private final TokenVersionResolver tokenVersionResolver;
     private final AuthenticationFailureHandler failureHandler;
+    private final ObjectProvider<AuthenticatedRequestPolicy> requestPolicyProvider;
 
     public JwtAuthenticationFilter(AccessTokenService accessTokenService,
                                   TokenVersionResolver tokenVersionResolver,
                                   AuthenticationFailureHandler failureHandler) {
+        this(accessTokenService, tokenVersionResolver, failureHandler, null);
+    }
+
+    public JwtAuthenticationFilter(AccessTokenService accessTokenService,
+                                  TokenVersionResolver tokenVersionResolver,
+                                  AuthenticationFailureHandler failureHandler,
+                                  ObjectProvider<AuthenticatedRequestPolicy> requestPolicyProvider) {
         this.accessTokenService = accessTokenService;
         this.tokenVersionResolver = tokenVersionResolver;
         this.failureHandler = failureHandler;
+        this.requestPolicyProvider = requestPolicyProvider;
     }
 
     @Override
@@ -114,7 +123,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         AuthenticatedUser principal = new AuthenticatedUser(
                 provisional.userId(),
                 snapshot.roles(),
-                snapshot.tokenVersion());
+                snapshot.tokenVersion(),
+                snapshot.mustChangePassword());
         List<SimpleGrantedAuthority> authorities = snapshot.roles().stream()
                 .map(SimpleGrantedAuthority::new)
                 .collect(Collectors.toList());
@@ -122,7 +132,25 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 principal, null, authorities);
         authentication.setAuthenticated(true);
         SecurityContextHolder.getContext().setAuthentication(authentication);
+        AuthenticatedRequestPolicy policy = requestPolicyProvider == null ? null : requestPolicyProvider.getIfAvailable();
+        if (policy != null && !policy.permits(principal, request)) {
+            renderError(response, HttpServletResponse.SC_FORBIDDEN, policy.denialErrorCode());
+            SecurityContextHolder.clearContext();
+            return;
+        }
         filterChain.doFilter(request, response);
+    }
+
+    /** Renders a stable REST error when a security filter must terminate the request. */
+    public static void renderError(HttpServletResponse response, int status, ErrorCode error) throws IOException {
+        TraceId traceId = TraceId.generate();
+        response.setStatus(status);
+        response.setCharacterEncoding(java.nio.charset.StandardCharsets.UTF_8.name());
+        response.setContentType("application/json");
+        response.setHeader("X-Trace-Id", traceId.value());
+        response.getWriter().write("{\"code\":\"" + error.code() + "\",\"message\":\"" + error.message()
+                + "\",\"data\":null,\"traceId\":\"" + traceId.value() + "\",\"timestamp\":\""
+                + java.time.Instant.now() + "\"}");
     }
 
     private String extractBearer(HttpServletRequest request) {

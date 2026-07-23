@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.function.LongSupplier;
 
 public class JdbcUserRepository implements UserRepository {
@@ -90,6 +91,71 @@ public class JdbcUserRepository implements UserRepository {
                 """, passwordHash, Instant.now(), traceId, userId) != 1) {
             throw new IllegalStateException("account not found while changing password");
         }
+        jdbc.update("""
+                UPDATE temporary_password_reset SET used_at = COALESCE(used_at, ?)
+                 WHERE user_id = ? AND used_at IS NULL
+                """, Instant.now(), userId);
+    }
+
+    @Override
+    public void resetPassword(long userId, String passwordHash, long resetId, long resetBy, String reason, Instant expiresAt) {
+        Instant now = Instant.now();
+        String traceId = traceContext.currentTraceId().orElseGet(TraceId::generate).value();
+        if (jdbc.update("""
+                UPDATE app_user SET password_hash = ?, must_change_password = 1, token_version = token_version + 1,
+                    updated_at = ?, updated_trace_id = ?, version = version + 1
+                 WHERE id = ? AND deleted = 0
+                """, passwordHash, now, traceId, userId) != 1) {
+            throw new IllegalStateException("account not found while resetting password");
+        }
+        jdbc.update("UPDATE temporary_password_reset SET used_at = COALESCE(used_at, ?) WHERE user_id = ? AND used_at IS NULL",
+                now, userId);
+        recordTemporaryPasswordReset(userId, currentTokenVersion(userId), resetBy, reason, expiresAt, resetId);
+    }
+
+    @Override
+    public void recordTemporaryPasswordReset(long userId, long passwordVersion, Long resetBy, String reason,
+                                              Instant expiresAt, long resetId) {
+        jdbc.update("""
+                INSERT INTO temporary_password_reset (id, user_id, password_version, reset_by, reason, used_at, expires_at, created_at)
+                VALUES (?, ?, ?, ?, ?, NULL, ?, ?)
+                """, resetId, userId, passwordVersion, resetBy, reason, expiresAt, Instant.now());
+    }
+
+    @Override
+    public boolean temporaryPasswordActive(long userId, long passwordVersion) {
+        Integer count = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM temporary_password_reset
+                 WHERE user_id = ? AND password_version = ? AND used_at IS NULL AND expires_at > UTC_TIMESTAMP(6)
+                """, Integer.class, userId, passwordVersion);
+        return count != null && count == 1;
+    }
+
+    private long currentTokenVersion(long userId) {
+        Long version = jdbc.queryForObject("SELECT token_version FROM app_user WHERE id = ? AND deleted = 0",
+                Long.class, userId);
+        if (version == null) throw new IllegalStateException("account not found while recording reset");
+        return version;
+    }
+
+    @Override
+    public OptionalLong findSuperAdminIdForUpdate() {
+        jdbc.queryForObject("SELECT id FROM role WHERE code = ? FOR UPDATE", Long.class, HeartIslandRoles.SUPER_ADMIN);
+        List<Long> ids = jdbc.queryForList("""
+                SELECT ur.user_id FROM user_role ur JOIN role r ON r.id = ur.role_id
+                 WHERE r.code = ? AND ur.revoked_at IS NULL
+                 LIMIT 1 FOR UPDATE
+                """, Long.class, HeartIslandRoles.SUPER_ADMIN);
+        return ids.isEmpty() ? OptionalLong.empty() : OptionalLong.of(ids.getFirst());
+    }
+
+    @Override
+    public void grantRole(long userId, String roleCode, Long grantedBy) {
+        Instant now = Instant.now();
+        jdbc.update("""
+                INSERT INTO user_role (id, user_id, role_id, granted_by, granted_at, created_at)
+                SELECT ?, ?, id, ?, ?, ? FROM role WHERE code = ?
+                """, idGenerator.getAsLong(), userId, grantedBy, now, now, roleCode);
     }
 
     private UserAccount mapAccount(ResultSet rs) throws java.sql.SQLException {

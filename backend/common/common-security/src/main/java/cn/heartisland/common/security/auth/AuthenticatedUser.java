@@ -14,7 +14,11 @@ import java.util.Set;
  * STOMP components; keeping it minimal limits what a sticky debug log or stray toString
  * could leak. Business modules that need PII read it from the user module's own APIs.
  */
-public record AuthenticatedUser(long userId, Set<String> roles, long tokenVersion) {
+public record AuthenticatedUser(long userId, Set<String> roles, long tokenVersion, boolean mustChangePassword) {
+
+    public AuthenticatedUser(long userId, Set<String> roles, long tokenVersion) {
+        this(userId, roles, tokenVersion, false);
+    }
 
     public AuthenticatedUser {
         if (userId <= 0) {

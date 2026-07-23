@@ -45,7 +45,11 @@ public interface TokenVersionResolver {
      * @param roles        live role codes; the JWT claim is treated as advisory.
      * @param enabled      account enabled flag; {@code false} rejects the request as banned.
      */
-    record Snapshot(long tokenVersion, java.util.Set<String> roles, boolean enabled) {
+    record Snapshot(long tokenVersion, java.util.Set<String> roles, boolean enabled, boolean mustChangePassword) {
+        public Snapshot(long tokenVersion, java.util.Set<String> roles, boolean enabled) {
+            this(tokenVersion, roles, enabled, false);
+        }
+
         public Snapshot {
             if (tokenVersion < 0) tokenVersion = -1L;
             roles = roles == null ? java.util.Set.of() : java.util.Set.copyOf(roles);

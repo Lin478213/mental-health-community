@@ -1,6 +1,10 @@
 spring:
   application:
     name: heart-island
+  config:
+    # Production containers mount one Secret per file. Local development has no such
+    # directory, so configtree remains optional and never introduces credentials into Git.
+    import: optional:configtree:/run/secrets/
   lifecycle:
     timeout-per-shutdown-phase: 20s
 
