@@ -3,11 +3,14 @@ package cn.heartisland.moderation.service;
 import cn.heartisland.common.core.event.ContentCreatedEvent;
 import cn.heartisland.common.core.trace.TraceContextView;
 import cn.heartisland.common.core.trace.TraceId;
+import cn.heartisland.common.crypto.envelope.Aad;
+import cn.heartisland.common.crypto.envelope.EnvelopeCryptoService;
 import cn.heartisland.common.log.audit.AuditEvent;
 import cn.heartisland.common.log.audit.AuditResult;
 import cn.heartisland.common.log.audit.TransactionalAuditService;
 import cn.heartisland.common.security.AuthErrorCode;
 import cn.heartisland.common.security.auth.AuthenticatedUser;
+import cn.heartisland.common.security.token.ReauthTokenService;
 import cn.heartisland.common.web.error.BusinessException;
 import cn.heartisland.moderation.ModerationErrorCode;
 import cn.heartisland.user.session.RefreshSessionService;
@@ -33,14 +36,19 @@ public class ModerationService {
     private final TransactionalAuditService audit;
     private final TraceContextView traceContext;
     private final RefreshSessionService sessions;
+    private final EnvelopeCryptoService crypto;
+    private final ReauthTokenService reauthTokens;
 
     public ModerationService(JdbcTemplate jdbc, LongSupplier ids, TransactionalAuditService audit,
-                             TraceContextView traceContext, RefreshSessionService sessions) {
+                             TraceContextView traceContext, RefreshSessionService sessions,
+                             EnvelopeCryptoService crypto, ReauthTokenService reauthTokens) {
         this.jdbc = jdbc;
         this.ids = ids;
         this.audit = audit;
         this.traceContext = traceContext;
         this.sessions = sessions;
+        this.crypto = crypto;
+        this.reauthTokens = reauthTokens;
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -210,6 +218,93 @@ public class ModerationService {
         return crises(escalate ? "ESCALATED" : "ASSESSING", actor.roles()).stream().filter(c -> Long.parseLong(c.id()) == eventId).findFirst().orElse(event);
     }
 
+    @Transactional
+    public UnlockRequestView requestUnlock(AuthenticatedUser actor, long crisisEventId, String reason) {
+        if (!actor.hasAnyRole("ADMIN", "SUPER_ADMIN") || reason == null || reason.isBlank() || reason.trim().length() > 1000) {
+            throw new BusinessException(ModerationErrorCode.MODERATION_ACCESS_DENIED, "identity unlock request");
+        }
+        UnlockScope scope = jdbc.query("SELECT source_type, source_id, status FROM crisis_event WHERE id = ?",
+                (rs, row) -> new UnlockScope(rs.getString("source_type"), rs.getLong("source_id"), rs.getString("status")), crisisEventId)
+                .stream().findFirst().orElseThrow(() -> new BusinessException(ModerationErrorCode.CRISIS_NOT_FOUND, "crisis event"));
+        if (Set.of("RESOLVED", "CLOSED").contains(scope.status()) || !Set.of("POST", "COMMENT").contains(scope.resourceType())
+                || jdbc.queryForObject("SELECT COUNT(*) FROM anonymous_identity_link WHERE resource_type = ? AND resource_id = ?", Integer.class, scope.resourceType(), scope.resourceId()) != 1) {
+            throw new BusinessException(ModerationErrorCode.MODERATION_ACCESS_DENIED, "identity unlock scope");
+        }
+        var existing = jdbc.query("SELECT id, crisis_event_id, requester_id, status, expires_at FROM identity_unlock_request WHERE crisis_event_id = ? AND requester_id = ? AND status IN ('PENDING','APPROVED') ORDER BY id DESC LIMIT 1",
+                (rs, row) -> new UnlockRequestView(Long.toString(rs.getLong("id")), rs.getLong("crisis_event_id"), rs.getLong("requester_id"), rs.getString("status"), rs.getTimestamp("expires_at") == null ? null : rs.getTimestamp("expires_at").toInstant()), crisisEventId, actor.userId()).stream().findFirst();
+        if (existing.isPresent()) return existing.get();
+        long id = ids.getAsLong();
+        Instant now = Instant.now();
+        jdbc.update("INSERT INTO identity_unlock_request (id, crisis_event_id, requester_id, reason, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'PENDING', ?, ?)",
+                id, crisisEventId, actor.userId(), reason.trim(), now, now);
+        writeAudit(actor.userId(), actor.roles(), "IDENTITY_UNLOCK_REQUESTED", "IDENTITY_UNLOCK_REQUEST", id);
+        return new UnlockRequestView(Long.toString(id), crisisEventId, actor.userId(), "PENDING", null);
+    }
+
+    public UnlockRequestView unlockRequest(long requestId, AuthenticatedUser actor) {
+        UnlockRequestView result = jdbc.query("SELECT id, crisis_event_id, requester_id, status, expires_at FROM identity_unlock_request WHERE id = ?",
+                (rs, row) -> new UnlockRequestView(Long.toString(rs.getLong("id")), rs.getLong("crisis_event_id"), rs.getLong("requester_id"), rs.getString("status"), rs.getTimestamp("expires_at") == null ? null : rs.getTimestamp("expires_at").toInstant()), requestId)
+                .stream().findFirst().orElseThrow(() -> new BusinessException(ModerationErrorCode.CASE_NOT_FOUND, "unlock request"));
+        if (result.requesterId() != actor.userId() && !actor.hasRole("SUPER_ADMIN"))
+            throw new BusinessException(AuthErrorCode.ACCESS_DENIED, "unlock request owner");
+        return result;
+    }
+
+    @Transactional
+    public UnlockRequestView approveUnlock(long requestId, AuthenticatedUser actor, String reauthToken, String note) {
+        if (!actor.hasRole("SUPER_ADMIN")) throw new BusinessException(ModerationErrorCode.MODERATION_ACCESS_DENIED, "super admin approval");
+        try {
+            reauthTokens.verify(reauthToken, actor.userId(), "IDENTITY_UNLOCK_APPROVE");
+        } catch (RuntimeException ex) {
+            throw new BusinessException(AuthErrorCode.REAUTH_TOKEN_INVALID, "identity unlock reauthentication");
+        }
+        UnlockScope scope = jdbc.query("""
+                SELECT r.id, r.status, r.requester_id, c.source_type, c.source_id
+                  FROM identity_unlock_request r JOIN crisis_event c ON c.id = r.crisis_event_id
+                 WHERE r.id = ? FOR UPDATE
+                """, (rs, row) -> new UnlockScope(rs.getString("source_type"), rs.getLong("source_id"), rs.getString("status")), requestId)
+                .stream().findFirst().orElseThrow(() -> new BusinessException(ModerationErrorCode.CASE_NOT_FOUND, "unlock request"));
+        if (!"PENDING".equals(scope.status())) throw new BusinessException(ModerationErrorCode.CASE_CONFLICT, "unlock request finalized");
+        Instant expires = Instant.now().plusSeconds(600);
+        jdbc.update("UPDATE identity_unlock_request SET status = 'APPROVED', reviewer_id = ?, review_note = ?, reviewed_at = ?, expires_at = ?, updated_at = ? WHERE id = ? AND status = 'PENDING'",
+                actor.userId(), note == null ? null : note.trim(), Instant.now(), expires, Instant.now(), requestId);
+        jdbc.update("INSERT INTO identity_unlock_grant (id, request_id, grantee_id, resource_type, resource_id, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+                ids.getAsLong(), requestId, jdbc.queryForObject("SELECT requester_id FROM identity_unlock_request WHERE id = ?", Long.class, requestId), scope.resourceType(), scope.resourceId(), expires);
+        writeAudit(actor.userId(), actor.roles(), "IDENTITY_UNLOCK_APPROVED", "IDENTITY_UNLOCK_REQUEST", requestId);
+        return unlockRequest(requestId, actor);
+    }
+
+    @Transactional
+    public IdentityView viewUnlock(long requestId, AuthenticatedUser actor) {
+        if (!actor.hasAnyRole("ADMIN", "SUPER_ADMIN")) throw new BusinessException(ModerationErrorCode.MODERATION_ACCESS_DENIED, "identity view role");
+        GrantRow grant = jdbc.query("SELECT g.id, g.grantee_id, g.resource_type, g.resource_id, g.expires_at, r.status FROM identity_unlock_grant g JOIN identity_unlock_request r ON r.id = g.request_id WHERE g.request_id = ? FOR UPDATE",
+                (rs, row) -> new GrantRow(rs.getLong("id"), rs.getLong("grantee_id"), rs.getString("resource_type"), rs.getLong("resource_id"), rs.getTimestamp("expires_at").toInstant(), rs.getString("status")), requestId)
+                .stream().findFirst().orElseThrow(() -> new BusinessException(ModerationErrorCode.CASE_NOT_FOUND, "unlock grant"));
+        if (grant.granteeId() != actor.userId())
+            throw new BusinessException(AuthErrorCode.ACCESS_DENIED, "unlock grant grantee");
+        String result = "SUCCESS";
+        Long revealed = null;
+        if (!"APPROVED".equals(grant.status()) || grant.expiresAt().isBefore(Instant.now())
+                || jdbc.queryForObject("SELECT consumed_at IS NOT NULL FROM identity_unlock_grant WHERE id = ?", Boolean.class, grant.id())) {
+            result = grant.expiresAt().isBefore(Instant.now()) ? "EXPIRED" : "DENIED";
+        } else {
+            try {
+                byte[] packed = jdbc.queryForObject("SELECT ciphertext FROM anonymous_identity_link WHERE resource_type = ? AND resource_id = ?", byte[].class, grant.resourceType(), grant.resourceId());
+                byte[] clear = crypto.decryptPacked(packed, new Aad("anonymous-" + grant.resourceType().toLowerCase(Locale.ROOT) + "-identity", grant.resourceId(), "user-id-binding"));
+                revealed = Long.parseLong(new String(clear, StandardCharsets.UTF_8));
+            } catch (RuntimeException ex) {
+                result = "DECRYPT_FAILED";
+            }
+        }
+        Instant now = Instant.now();
+        jdbc.update("UPDATE identity_unlock_grant SET consumed_at = ?, consumed_trace_id = ? WHERE id = ? AND consumed_at IS NULL", now, traceId(), grant.id());
+        jdbc.update("UPDATE identity_unlock_request SET status = ?, updated_at = ? WHERE id = ? AND status = 'APPROVED'", "SUCCESS".equals(result) ? "CONSUMED" : "EXPIRED".equals(result) ? "EXPIRED" : "CONSUMED", now, requestId);
+        jdbc.update("INSERT INTO identity_unlock_view (id, grant_id, viewer_id, resource_type, resource_id, viewed_at, trace_id, result) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                ids.getAsLong(), grant.id(), actor.userId(), grant.resourceType(), grant.resourceId(), now, traceId(), result);
+        writeAudit(actor.userId(), actor.roles(), "IDENTITY_UNLOCK_VIEWED", "IDENTITY_UNLOCK_GRANT", grant.id());
+        return new IdentityView(Long.toString(requestId), grant.resourceType(), Long.toString(grant.resourceId()), revealed, result);
+    }
+
     private long createOrReuseCase(String type, long resourceId, String source, String risk) {
         var current = jdbc.queryForList("SELECT id FROM moderation_case WHERE resource_type = ? AND resource_id = ? AND status IN ('PENDING','IN_REVIEW','ESCALATED') ORDER BY id DESC LIMIT 1", Long.class, type, resourceId).stream().findFirst();
         if (current.isPresent()) return current.get();
@@ -284,8 +379,12 @@ public class ModerationService {
 
     private record Rule(long id, String pattern, String riskLevel, String action) { }
     private record CaseRow(long id, String resourceType, long resourceId, String riskLevel, String status) { }
+    private record UnlockScope(String resourceType, long resourceId, String status) { }
+    private record GrantRow(long id, long granteeId, String resourceType, long resourceId, Instant expiresAt, String status) { }
     public record ReportView(String id, String targetType, String targetId, String reasonCode, String status) { }
     public record CaseView(String id, String resourceType, String resourceId, String source, String riskLevel, String status, Long assignedTo, Instant createdAt) { }
     public record CaseDetail(CaseView item, String content) { }
     public record CrisisView(String id, String sourceType, String sourceId, String riskLevel, String status, String summary, Long ownerAdminId, Instant createdAt) { }
+    public record UnlockRequestView(String id, long crisisEventId, long requesterId, String status, Instant expiresAt) { }
+    public record IdentityView(String requestId, String resourceType, String resourceId, Long revealedUserId, String result) { }
 }

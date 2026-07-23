@@ -260,7 +260,8 @@ class HeartIslandApplicationTest {
                 "20260723100000",
                 "20260723110000",
                 "20260723120000",
-                "20260723130000"
+                "20260723130000",
+                "20260723140000"
         );
 
         var outboxColumns = jdbcTemplate.queryForList(
@@ -558,7 +559,7 @@ class HeartIslandApplicationTest {
 
         String postRequest = objectMapper.writeValueAsString(Map.of(
                 "content", "This moderation-risk-" + suffix + " post must be isolated.",
-                "anonymous", false,
+                "anonymous", true,
                 "topics", java.util.List.of(),
                 "emotionTags", java.util.List.of(),
                 "imageFileIds", java.util.List.of()
@@ -587,6 +588,30 @@ class HeartIslandApplicationTest {
         assertThat(apiRequest("GET", "/users/me", null, targetToken, null, null).statusCode()).isEqualTo(401);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_log WHERE actor_id = ? AND action = 'USER_BANNED' AND resource_id = ?",
                 Integer.class, adminId, Long.toString(targetId))).isEqualTo(1);
+
+        HttpResponse<String> unlockRequested = apiRequest("POST", "/identity-unlock/requests",
+                objectMapper.writeValueAsString(Map.of("crisisEventId", crisisId, "reason", "assess anonymous crisis risk")), adminToken, null, null);
+        assertThat(unlockRequested.statusCode()).withFailMessage(unlockRequested.body()).isEqualTo(200);
+        long unlockRequestId = body(unlockRequested).at("/data/id").asLong();
+        jdbcTemplate.update("""
+                INSERT INTO user_role (id, user_id, role_id, granted_by, granted_at, created_at)
+                SELECT ?, ?, id, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) FROM role WHERE code = 'SUPER_ADMIN'
+                """, DefaultIdentifierGenerator.getInstance().nextId(null), adminId, adminId);
+        String superToken = accessToken(login(adminEmail, password));
+        String reauth = reauthTokenService.issue(adminId, "IDENTITY_UNLOCK_APPROVE").token();
+        HttpResponse<String> approved = apiRequest("POST", "/identity-unlock/requests/" + unlockRequestId + "/approve",
+                objectMapper.writeValueAsString(Map.of("reauthToken", reauth, "note", "approved for one-time assessment")), superToken, null, null);
+        assertThat(approved.statusCode()).withFailMessage(approved.body()).isEqualTo(200);
+        HttpResponse<String> viewed = apiRequest("POST", "/identity-unlock/requests/" + unlockRequestId + "/view", null, adminToken, null, null);
+        assertThat(viewed.statusCode()).withFailMessage(viewed.body()).isEqualTo(200);
+        assertThat(body(viewed).at("/data/result").asText()).isEqualTo("SUCCESS");
+        assertThat(body(viewed).at("/data/revealedUserId").asLong()).isEqualTo(targetId);
+        HttpResponse<String> reusedGrant = apiRequest("POST", "/identity-unlock/requests/" + unlockRequestId + "/view", null, adminToken, null, null);
+        assertThat(reusedGrant.statusCode()).isEqualTo(200);
+        assertThat(body(reusedGrant).at("/data/result").asText()).isEqualTo("DENIED");
+        assertThat(body(reusedGrant).at("/data/revealedUserId").isNull()).isTrue();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM identity_unlock_view WHERE grant_id = (SELECT id FROM identity_unlock_grant WHERE request_id = ?)",
+                Integer.class, unlockRequestId)).isEqualTo(2);
     }
 
     private HttpResponse<String> login(String email, String password) throws Exception {

@@ -74,6 +74,31 @@ public class ModerationController {
         return success(moderation.addNote(eventId, actor, request.content(), request.escalate()));
     }
 
+    @PostMapping("/identity-unlock/requests")
+    public ApiResponse<ModerationService.UnlockRequestView> requestUnlock(@Valid @RequestBody UnlockRequest request,
+                                                                            Authentication authentication) {
+        AuthenticatedUser actor = actor(authentication);
+        return success(moderation.requestUnlock(actor, request.crisisEventId(), request.reason()));
+    }
+
+    @GetMapping("/identity-unlock/requests/{requestId}")
+    public ApiResponse<ModerationService.UnlockRequestView> unlockRequest(@PathVariable long requestId, Authentication authentication) {
+        return success(moderation.unlockRequest(requestId, actor(authentication)));
+    }
+
+    @PostMapping("/identity-unlock/requests/{requestId}/approve")
+    public ApiResponse<ModerationService.UnlockRequestView> approveUnlock(@PathVariable long requestId,
+                                                                           @Valid @RequestBody ApproveUnlockRequest request,
+                                                                           Authentication authentication) {
+        AuthenticatedUser actor = actor(authentication);
+        return success(moderation.approveUnlock(requestId, actor, request.reauthToken(), request.note()));
+    }
+
+    @PostMapping("/identity-unlock/requests/{requestId}/view")
+    public ApiResponse<ModerationService.IdentityView> viewUnlock(@PathVariable long requestId, Authentication authentication) {
+        return success(moderation.viewUnlock(requestId, actor(authentication)));
+    }
+
     private AuthenticatedUser actor(Authentication authentication) {
         if (authentication == null || !(authentication.getPrincipal() instanceof AuthenticatedUser user))
             throw new BusinessException(AuthErrorCode.UNAUTHENTICATED, "moderation endpoint without principal");
@@ -90,4 +115,6 @@ public class ModerationController {
     public record MuteRequest(int hours, @NotBlank @Size(max = 1000) String reason) { }
     public record ReasonRequest(@NotBlank @Size(max = 1000) String reason) { }
     public record CrisisNoteRequest(@NotBlank @Size(max = 2000) String content, boolean escalate) { }
+    public record UnlockRequest(long crisisEventId, @NotBlank @Size(max = 1000) String reason) { }
+    public record ApproveUnlockRequest(@NotBlank String reauthToken, @Size(max = 1000) String note) { }
 }

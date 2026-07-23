@@ -18,6 +18,7 @@
         <dependency><groupId>cn.heartisland</groupId><artifactId>common-core</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>cn.heartisland</groupId><artifactId>common-persistence</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>cn.heartisland</groupId><artifactId>common-security</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>cn.heartisland</groupId><artifactId>common-crypto</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>cn.heartisland</groupId><artifactId>common-log</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>cn.heartisland</groupId><artifactId>common-web</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>cn.heartisland</groupId><artifactId>user</artifactId><version>${project.version}</version></dependency>

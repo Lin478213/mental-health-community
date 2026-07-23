@@ -1,6 +1,8 @@
 package cn.heartisland.moderation.config;
 
 import cn.heartisland.common.log.audit.TransactionalAuditService;
+import cn.heartisland.common.crypto.envelope.EnvelopeCryptoService;
+import cn.heartisland.common.security.token.ReauthTokenService;
 import cn.heartisland.common.core.trace.TraceContextView;
 import cn.heartisland.moderation.service.ModerationService;
 import cn.heartisland.moderation.web.ModerationController;
@@ -22,8 +24,9 @@ public class ModerationConfiguration {
     @Bean
     ModerationService moderationService(JdbcTemplate jdbc, LongSupplier moderationIdGenerator,
                                         TransactionalAuditService audit, TraceContextView traceContext,
-                                        RefreshSessionService sessions) {
-        return new ModerationService(jdbc, moderationIdGenerator, audit, traceContext, sessions);
+                                        RefreshSessionService sessions, EnvelopeCryptoService crypto,
+                                        ReauthTokenService reauthTokens) {
+        return new ModerationService(jdbc, moderationIdGenerator, audit, traceContext, sessions, crypto, reauthTokens);
     }
 
     @Bean
