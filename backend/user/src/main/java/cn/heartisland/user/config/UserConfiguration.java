@@ -10,13 +10,17 @@ import cn.heartisland.common.security.password.PasswordHasher;
 import cn.heartisland.common.security.token.AccessTokenService;
 import cn.heartisland.user.repository.JdbcUserRepository;
 import cn.heartisland.user.repository.UserRepository;
+import cn.heartisland.user.repository.JdbcVolunteerApplicationRepository;
+import cn.heartisland.user.repository.VolunteerApplicationRepository;
 import cn.heartisland.user.service.UserAccountService;
+import cn.heartisland.user.service.VolunteerApplicationService;
 import cn.heartisland.user.session.JdbcRefreshSessionRepository;
 import cn.heartisland.user.session.RefreshSessionRepository;
 import cn.heartisland.user.session.RefreshSessionService;
 import cn.heartisland.user.web.AuthController;
 import cn.heartisland.user.web.AdminUserController;
 import cn.heartisland.user.web.UserProfileController;
+import cn.heartisland.user.web.VolunteerApplicationController;
 import com.baomidou.mybatisplus.core.incrementer.DefaultIdentifierGenerator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -39,6 +43,11 @@ public class UserConfiguration {
     UserRepository userRepository(JdbcTemplate jdbcTemplate, TraceContextView traceContext,
                                   LongSupplier userIdGenerator) {
         return new JdbcUserRepository(jdbcTemplate, traceContext, userIdGenerator);
+    }
+
+    @Bean
+    VolunteerApplicationRepository volunteerApplicationRepository(JdbcTemplate jdbcTemplate) {
+        return new JdbcVolunteerApplicationRepository(jdbcTemplate);
     }
 
     @Bean
@@ -83,8 +92,23 @@ public class UserConfiguration {
     }
 
     @Bean
-    AdminUserController adminUserController(UserAccountService accounts, TraceContextView traceContext) {
-        return new AdminUserController(accounts, traceContext);
+    AdminUserController adminUserController(UserAccountService accounts, VolunteerApplicationService volunteerApplications,
+                                            TraceContextView traceContext) {
+        return new AdminUserController(accounts, volunteerApplications, traceContext);
+    }
+
+    @Bean
+    VolunteerApplicationService volunteerApplicationService(VolunteerApplicationRepository applications,
+                                                            UserRepository users, LongSupplier userIdGenerator,
+                                                            TransactionalAuditService auditService,
+                                                            TraceContextView traceContext) {
+        return new VolunteerApplicationService(applications, users, userIdGenerator, auditService, traceContext);
+    }
+
+    @Bean
+    VolunteerApplicationController volunteerApplicationController(VolunteerApplicationService applications,
+                                                                   TraceContextView traceContext) {
+        return new VolunteerApplicationController(applications, traceContext);
     }
 
     @Bean

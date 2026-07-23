@@ -158,6 +158,19 @@ public class JdbcUserRepository implements UserRepository {
                 """, idGenerator.getAsLong(), userId, grantedBy, now, now, roleCode);
     }
 
+    @Override
+    public void grantRoleIfAbsent(long userId, String roleCode, Long grantedBy) {
+        Instant now = Instant.now();
+        jdbc.update("""
+                INSERT INTO user_role (id, user_id, role_id, granted_by, granted_at, created_at)
+                SELECT ?, ?, r.id, ?, ?, ? FROM role r
+                 WHERE r.code = ? AND NOT EXISTS (
+                    SELECT 1 FROM user_role active WHERE active.user_id = ? AND active.role_id = r.id
+                      AND active.revoked_at IS NULL
+                 )
+                """, idGenerator.getAsLong(), userId, grantedBy, now, now, roleCode, userId);
+    }
+
     private UserAccount mapAccount(ResultSet rs) throws java.sql.SQLException {
         long userId = rs.getLong("id");
         return new UserAccount(userId, rs.getString("email"), rs.getString("password_hash"),

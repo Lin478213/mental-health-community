@@ -17,4 +17,5 @@ public interface UserRepository {
     boolean temporaryPasswordActive(long userId, long passwordVersion);
     OptionalLong findSuperAdminIdForUpdate();
     void grantRole(long userId, String roleCode, Long grantedBy);
+    void grantRoleIfAbsent(long userId, String roleCode, Long grantedBy);
 }

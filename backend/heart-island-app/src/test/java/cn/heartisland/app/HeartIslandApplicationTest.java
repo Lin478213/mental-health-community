@@ -257,7 +257,8 @@ class HeartIslandApplicationTest {
                 "20260721120000",
                 "20260722162000",
                 "20260722170000",
-                "20260723100000"
+                "20260723100000",
+                "20260723110000"
         );
 
         var outboxColumns = jdbcTemplate.queryForList(
@@ -410,6 +411,59 @@ class HeartIslandApplicationTest {
     }
 
     @Test
+    void volunteerApplicationReviewIsIdempotentAndAddsRoleWithoutReplacingUserRole() throws Exception {
+        String suffix = Long.toUnsignedString(System.nanoTime());
+        String adminEmail = "reviewer-" + suffix + "@example.com";
+        String applicantEmail = "applicant-" + suffix + "@example.com";
+        String secondApplicantEmail = "applicant-two-" + suffix + "@example.com";
+        String password = "Volunteer-Flow-Password-123";
+        long adminId = registerAndGetId(adminEmail, password, "Reviewer");
+        long applicantId = registerAndGetId(applicantEmail, password, "Applicant");
+        long secondApplicantId = registerAndGetId(secondApplicantEmail, password, "Applicant Two");
+        jdbcTemplate.update("""
+                INSERT INTO user_role (id, user_id, role_id, granted_by, granted_at, created_at)
+                SELECT ?, ?, id, NULL, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) FROM role WHERE code = 'ADMIN'
+                """, DefaultIdentifierGenerator.getInstance().nextId(null), adminId);
+
+        String adminToken = accessToken(login(adminEmail, password));
+        String applicantToken = accessToken(login(applicantEmail, password));
+        HttpResponse<String> submitted = apiRequest("POST", "/users/me/volunteer-application",
+                json(Map.of("statement", "I want to support peers with careful listening.")), applicantToken, null, null);
+        assertThat(submitted.statusCode()).isEqualTo(200);
+        long applicationId = body(submitted).at("/data/id").asLong();
+        HttpResponse<String> duplicateSubmit = apiRequest("POST", "/users/me/volunteer-application",
+                json(Map.of("statement", "a different duplicate submission")), applicantToken, null, null);
+        assertThat(duplicateSubmit.statusCode()).isEqualTo(200);
+        assertThat(body(duplicateSubmit).at("/data/id").asLong()).isEqualTo(applicationId);
+
+        HttpResponse<String> approved = review(applicationId, adminToken, "APPROVE", "meets the review criteria");
+        assertThat(approved.statusCode()).isEqualTo(200);
+        assertThat(body(approved).at("/data/status").asText()).isEqualTo("APPROVED");
+        HttpResponse<String> repeatedApprove = review(applicationId, adminToken, "APPROVE", "same decision");
+        assertThat(repeatedApprove.statusCode()).isEqualTo(200);
+        assertThat(jdbcTemplate.queryForList("""
+                SELECT r.code FROM user_role ur JOIN role r ON r.id = ur.role_id
+                 WHERE ur.user_id = ? AND ur.revoked_at IS NULL
+                """, String.class, applicantId)).containsExactlyInAnyOrder("USER", "VOLUNTEER");
+
+        String secondApplicantToken = accessToken(login(secondApplicantEmail, password));
+        long secondApplicationId = body(apiRequest("POST", "/users/me/volunteer-application",
+                json(Map.of("statement", "I can help moderate community discussions.")), secondApplicantToken, null, null))
+                .at("/data/id").asLong();
+        assertThat(review(secondApplicationId, adminToken, "NEEDS_INFO", "please add relevant experience").statusCode()).isEqualTo(200);
+        HttpResponse<String> supplemented = apiRequest("POST", "/users/me/volunteer-application",
+                json(Map.of("statement", "I have completed peer support training.")), secondApplicantToken, null, null);
+        assertThat(supplemented.statusCode()).isEqualTo(200);
+        assertThat(body(supplemented).at("/data/status").asText()).isEqualTo("PENDING");
+        assertThat(review(secondApplicationId, adminToken, "REJECT", "not enough current availability").statusCode()).isEqualTo(200);
+        HttpResponse<String> conflictingApprove = review(secondApplicationId, adminToken, "APPROVE", "cannot reverse rejection");
+        assertThat(conflictingApprove.statusCode()).isEqualTo(409);
+        assertThat(body(conflictingApprove).at("/code").asText()).isEqualTo("USER-409-002");
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_log WHERE action = ? AND resource_id = ?",
+                Integer.class, "VOLUNTEER_APPLICATION_APPROVED", Long.toString(applicationId))).isEqualTo(1);
+    }
+
+    @Test
     void superAdminBootstrapIsOneShotAndAuditedWithoutRecordingSecret() {
         String suffix = Long.toUnsignedString(System.nanoTime());
         String email = "bootstrap-" + suffix + "@example.com";
@@ -435,6 +489,18 @@ class HeartIslandApplicationTest {
                 null, null, null);
         assertThat(response.statusCode()).isEqualTo(200);
         return response;
+    }
+
+    private long registerAndGetId(String email, String password, String nickname) throws Exception {
+        HttpResponse<String> response = apiRequest("POST", "/auth/register",
+                json(Map.of("email", email, "password", password, "nickname", nickname)), null, null, null);
+        assertThat(response.statusCode()).isEqualTo(200);
+        return body(response).at("/data/id").asLong();
+    }
+
+    private HttpResponse<String> review(long applicationId, String adminToken, String action, String note) throws Exception {
+        return apiRequest("POST", "/admin/volunteer-applications/" + applicationId + "/actions",
+                json(Map.of("action", action, "reviewNote", note)), adminToken, null, null);
     }
 
     private HttpResponse<String> apiRequest(String method, String path, String requestBody, String accessToken,

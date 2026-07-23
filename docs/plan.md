@@ -8,7 +8,7 @@
 | 文档类型 | 后端、通用模块、网关模块开发计划 |
 | 文档版本 | v2.3-development |
 | 创建日期 | 2026-07-21 |
-| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A、C-05、C-06、I-02A、C-07、C-08、C-09、C-10、I-01B、U-01 已完成；下一单元为 U-02 |
+| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A、C-05、C-06、I-02A、C-07、C-08、C-09、C-10、I-01B、U-01、U-02 已完成；下一单元为 M-01 |
 | 关联文档 | `docs/PRD.md`、`docs/design.md`、`docs/apidesign.md`、`docs/database.md` |
 
 ## 2. 计划目标
@@ -165,7 +165,7 @@ docs/
 | C-10 | `heart-island-app` | 已完成 | C-09 | 装配全部 common 模块、AutoConfiguration、应用级空库迁移测试 | app 依赖接入全部已完成 common 模块；`HeartIslandApplicationTest` 覆盖关键 Bean、空库 Flyway 版本与关键表结构；新增 `HeartIslandPackagingIT` 校验 repackaged JAR 的 `BOOT-INF/lib` 与 nested AutoConfiguration/Flyway 资源；JDK 21 `mvn -pl backend/heart-island-app -am verify` 通过；本轮提交 |
 | I-01B | `docker` | 已完成 | C-10 | 独立迁移账号、受限运行账号、Secret、一次性迁移容器 | Compose 配置通过；真实 `db-migrate` 容器验证 5 个迁移并执行授权回调；app 账号可读审计、不能读迁移历史且不能更新或删除审计日志 |
 | U-01 | `user` | 已完成 | I-01B | 注册、登录、刷新、退出、资料、改密、临时密码、超级管理员引导 | BCrypt、刷新轮换、一次性临时密码、会话撤销、临时密码过期拒绝、强制改密访问门禁、Docker Secret 引导幂等和审计通过；user 模块链与 heart-island-app 真实 MySQL/HTTP 契约测试通过 |
-| U-02 | `user` | 待开始 | U-01 | 志愿者申请、审核、组合角色授予与撤销 | 审核前角色不生效，重复审核幂等，组合角色不覆盖已有角色 |
+| U-02 | `user` | 已完成 | U-01 | 志愿者申请、审核、组合角色授予与撤销 | 申请状态机、重复提交/重复审核幂等、`NEEDS_INFO` 补充回 `PENDING`、审核通过原子追加 `VOLUNTEER` 且保留已有角色、终态冲突和审计通过；真实 MySQL/HTTP 应用测试通过 |
 | M-01 | `community` | 待开始 | U-02 | 帖子、匿名入口、图片、话题、一级评论、互动和关注 | 规范化话题、不可编辑、软删除、所有权和唯一关系约束通过 |
 | M-02 | `moderation` | 待开始 | M-01 | 规则检测、隔离、举报、审核、禁言、封禁、危机事件 | 志愿者时长限制、咨询师权限边界和状态流转通过 |
 | M-03 | `moderation` | 待开始 | M-02 | 匿名关联、解锁申请、超管审批、一次性查看 | 无审批不能解密，授权过期且查看全量审计 |
@@ -826,4 +826,5 @@ Redis 不可用时，单体应用切换到有容量上限和过期时间的本�
 | 2026-07-22 | v2.1-development | C-07 完成：新增 `common-crypto` 模块（AES-256-GCM 信封加密、AAD 绑定、密钥版本和轮换、packed envelope）、接入根 POM 与 heart-island-app 装配测试；补非 local/test 空主密钥 fail-fast、Spring 属性绑定测试、未知算法版本拒绝和 `.env.example` 主密钥示例；common-crypto 24 测试 + JDK 21 `mvn clean verify` 全仓通过 | 本轮提交 |
 | 2026-07-22 | v2.2-development | C-08 完成：新增 `common-file` 模块（用途策略、扩展名/MIME/文件头/大小/数量校验、本地相对 key 存储、临时上传与激活、owner-only 默认访问策略、`stored_file` 元数据迁移、资质材料 packed envelope 加密落盘）；接入根 POM、heart-island-app 和 `heart-island.file.storage-root`；common-file 10 测试 + 应用装配断言 + JDK 21 `mvn clean verify` 全仓通过 | 本轮提交 |
 | 2026-07-22 | v2.3-development | C-09/C-10 收尾：新增 `common-scheduling` 模块（任务注册/互斥锁/重试/`scheduled_task_run`/Outbox 分发与已发布清理任务/cleanup 游标框架）、修复 Outbox claim SQL 优先级并补回归测试、稳定 `LocalMutexLockTest` TTL；heart-island-app 增加 `HeartIslandPackagingIT` 校验 repackaged JAR 的 `BOOT-INF/lib` 与 nested AutoConfiguration/Flyway 资源，补空库关键表结构断言；JDK 21 `mvn clean verify` 全仓通过 | 本轮提交 |
-| 2026-07-23 | v2.4-development | U-01 完成：注册/登录/资料/改密、Refresh Cookie 轮换和重用撤销、token version、临时密码原子重置/过期拒绝/强制改密门禁、管理员重置审计、超级管理员 Secret 引导幂等；user 迁移接入 Compose `db-migrate`，应用级真实 MySQL/HTTP 契约测试覆盖认证生命周期；JDK 21 user 模块链与 heart-island-app 13 个测试通过 | 待提交 |
+| 2026-07-23 | v2.4-development | U-01 完成：注册/登录/资料/改密、Refresh Cookie 轮换和重用撤销、token version、临时密码原子重置/过期拒绝/强制改密门禁、管理员重置审计、超级管理员 Secret 引导幂等；user 迁移接入 Compose `db-migrate`，应用级真实 MySQL/HTTP 契约测试覆盖认证生命周期；JDK 21 user 模块链与 heart-island-app 13 个测试通过 | `96b069e` |
+| 2026-07-23 | v2.5-development | U-02 完成：志愿者申请迁移与状态机、本人提交/补充、管理员审核、审核通过原子追加组合角色、幂等与终态冲突、审核审计；真实 MySQL/HTTP 应用测试扩展至 14 个通过 | 待提交 |
