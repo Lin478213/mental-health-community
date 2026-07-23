@@ -258,7 +258,8 @@ class HeartIslandApplicationTest {
                 "20260722162000",
                 "20260722170000",
                 "20260723100000",
-                "20260723110000"
+                "20260723110000",
+                "20260723120000"
         );
 
         var outboxColumns = jdbcTemplate.queryForList(
@@ -482,6 +483,57 @@ class HeartIslandApplicationTest {
                 Integer.class, "SUPER_ADMIN_BOOTSTRAP", "%SYSTEM_BOOTSTRAP%")).isEqualTo(1);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_log WHERE action = ? AND role_snapshot LIKE ?",
                 Integer.class, "SUPER_ADMIN_BOOTSTRAP", "%" + secret + "%")).isZero();
+    }
+
+    @Test
+    void communityContentContractEnforcesAnonymousOwnershipImagesTagsAndIdempotentInteractions() throws Exception {
+        String suffix = Long.toUnsignedString(System.nanoTime());
+        String authorEmail = "community-author-" + suffix + "@example.com";
+        String otherEmail = "community-other-" + suffix + "@example.com";
+        String password = "Community-Flow-Password-123";
+        long authorId = registerAndGetId(authorEmail, password, "Community Author");
+        long otherId = registerAndGetId(otherEmail, password, "Community Other");
+        String authorToken = accessToken(login(authorEmail, password));
+        String otherToken = accessToken(login(otherEmail, password));
+
+        byte[] png = new byte[]{(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3};
+        long imageId = storedFileService.uploadTemporary(new FileUploadRequest(
+                authorId, FilePurpose.POST_IMAGE, "community.png", "image/png", png)).id();
+        String request = objectMapper.writeValueAsString(Map.of(
+                "content", "  I am writing a small check-in.  ",
+                "anonymous", true,
+                "topics", java.util.List.of(" Mood ", "mood"),
+                "emotionTags", java.util.List.of("low_mood", "ANXIETY"),
+                "imageFileIds", java.util.List.of(imageId)
+        ));
+        HttpResponse<String> created = apiRequest("POST", "/posts", request, authorToken, null, null);
+        assertThat(created.statusCode()).withFailMessage(created.body()).isEqualTo(200);
+        long postId = body(created).at("/data/id").asLong();
+        assertThat(body(created).at("/data/authorId").isNull()).isTrue();
+        assertThat(body(created).at("/data/imageFileIds/0").asLong()).isEqualTo(imageId);
+        assertThat(body(created).at("/data/topics").toString()).isEqualTo("[\"Mood\"]");
+        assertThat(body(created).at("/data/emotionTags").toString()).isEqualTo("[\"LOW_MOOD\",\"ANXIETY\"]");
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM stored_file WHERE id = ?", String.class, imageId))
+                .isEqualTo("ACTIVE");
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM post_image WHERE post_id = ?", Integer.class, postId))
+                .isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM post_topic pt JOIN topic t ON t.id = pt.topic_id WHERE pt.post_id = ? AND t.normalized_name = 'mood'",
+                Integer.class, postId)).isEqualTo(1);
+
+        assertThat(apiRequest("GET", "/posts", null, authorToken, null, null).statusCode()).isEqualTo(200);
+        assertThat(apiRequest("PUT", "/posts/" + postId + "/like", null, otherToken, null, null).statusCode()).isEqualTo(204);
+        assertThat(apiRequest("PUT", "/posts/" + postId + "/like", null, otherToken, null, null).statusCode()).isEqualTo(204);
+        assertThat(jdbcTemplate.queryForObject("SELECT like_count FROM post WHERE id = ?", Integer.class, postId)).isEqualTo(1);
+        assertThat(apiRequest("PUT", "/users/" + otherId + "/follow", null, authorToken, null, null).statusCode()).isEqualTo(204);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM user_follow WHERE follower_id = ? AND followed_id = ?",
+                Integer.class, authorId, otherId)).isEqualTo(1);
+
+        HttpResponse<String> deniedDelete = apiRequest("DELETE", "/posts/" + postId, null, otherToken, null, null);
+        assertThat(deniedDelete.statusCode()).isEqualTo(403);
+        HttpResponse<String> deleted = apiRequest("DELETE", "/posts/" + postId, null, authorToken, null, null);
+        assertThat(deleted.statusCode()).isEqualTo(204);
+        assertThat(jdbcTemplate.queryForObject("SELECT visibility FROM post WHERE id = ?", String.class, postId)).isEqualTo("DELETED");
+        assertThat(apiRequest("GET", "/posts/" + postId, null, authorToken, null, null).statusCode()).isNotEqualTo(200);
     }
 
     private HttpResponse<String> login(String email, String password) throws Exception {

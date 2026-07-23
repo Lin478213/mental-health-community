@@ -79,6 +79,16 @@ public class StoredFileService {
         return repository.activate(fileId, activeKey);
     }
 
+    /** Activates a pending upload only when it belongs to the caller and requested purpose. */
+    public StoredFile activateOwned(long fileId, long ownerId, FilePurpose purpose) {
+        StoredFile pending = repository.findById(fileId)
+                .orElseThrow(() -> new FileException(FileErrorCode.FILE_NOT_FOUND, "file not found"));
+        if (pending.ownerId() != ownerId || pending.purpose() != purpose) {
+            throw new FileException(FileErrorCode.FILE_ACCESS_DENIED, "file is not owned by actor");
+        }
+        return activate(fileId);
+    }
+
     public StoredFileContent open(long fileId, long actorId) {
         StoredFile file = repository.findById(fileId)
                 .orElseThrow(() -> new FileException(FileErrorCode.FILE_NOT_FOUND, "file not found"));

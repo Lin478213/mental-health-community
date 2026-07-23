@@ -30,6 +30,7 @@
         <module>backend/common/common-file</module>
         <module>backend/common/common-scheduling</module>
         <module>backend/user</module>
+        <module>backend/community</module>
     </modules>
 
     <!--
