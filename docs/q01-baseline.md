@@ -31,7 +31,7 @@ WebSocket 实测受 Nginx `10 次/分钟/IP` 握手限流影响，实际保持�
 
 ## Runtime image evidence
 
-The Q-01 application was rebuilt from the repository Dockerfile and deployed through Compose. The verified image digest was `sha256:e19847b9b6cbea2120693f84abb2236c7b7e2dc00202000aface4f7a0b132feb`; `docker/q01/verify-image.ps1` confirmed the packaged security and messaging classes, executable entrypoint, and non-root runtime user. The real gateway smoke test passed against this image after deployment.
+The Q-01 application was rebuilt from the repository Dockerfile and deployed through Compose. The latest verified image digest was `sha256:bdc4c885696c1082c510543b33d1ecda12b2982d3711c33cdd3a7a48ae77dd43`; `docker/q01/verify-image.ps1` confirmed the packaged security and messaging classes, executable entrypoint, and non-root runtime user. The real gateway smoke test passed against this image after deployment, including same-origin `http://localhost:8088`.
 
 ## 重复执行
 
