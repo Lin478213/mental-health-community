@@ -34,6 +34,7 @@
         <module>backend/moderation</module>
         <module>backend/messaging</module>
         <module>backend/counseling</module>
+        <module>backend/notification</module>
     </modules>
 
     <!--

@@ -16,11 +16,14 @@ import cn.heartisland.common.security.token.RefreshTokenService;
 import cn.heartisland.common.security.token.ReauthTokenService;
 import cn.heartisland.common.security.bootstrap.BootstrapSuperAdmin;
 import cn.heartisland.common.security.bootstrap.SuperAdminBootstrapProbe;
+import cn.heartisland.common.persistence.outbox.OutboxEventMapper;
+import cn.heartisland.common.scheduling.outbox.OutboxEventPublisher;
 import cn.heartisland.common.scheduling.service.ScheduledTaskExecutor;
 import cn.heartisland.common.scheduling.service.ScheduledTaskRegistry;
 import cn.heartisland.counseling.service.CounselingService;
 import cn.heartisland.counseling.service.ConsultationService;
 import cn.heartisland.counseling.CounselingException;
+import cn.heartisland.notification.service.NotificationService;
 import cn.heartisland.common.web.error.GlobalExceptionHandler;
 import cn.heartisland.common.security.auth.AuthenticatedUser;
 import cn.heartisland.messaging.service.MessagingService;
@@ -175,6 +178,15 @@ class HeartIslandApplicationTest {
     @Autowired
     private ConsultationService consultationService;
 
+    @Autowired
+    private NotificationService notificationService;
+
+    @Autowired
+    private OutboxEventMapper outboxEventMapper;
+
+    @Autowired
+    private OutboxEventPublisher notificationOutboxPublisher;
+
     @Test
     void healthEndpointReportsApplicationUp() {
         ResponseEntity<String> response = restTemplate.getForEntity(
@@ -308,7 +320,8 @@ class HeartIslandApplicationTest {
                 "20260723170000",
                 "20260723171000",
                 "20260723172000",
-                "20260723173000"
+                "20260723173000",
+                "20260723180000"
         );
 
         var outboxColumns = jdbcTemplate.queryForList(
@@ -379,6 +392,49 @@ class HeartIslandApplicationTest {
                 "counselor_schedule_override", "counselor_slot", "appointment", "consultation_session",
                 "consultation_message", "consultation_record", "consultation_review"
         );
+        var notificationTables = jdbcTemplate.queryForList(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() " +
+                        "AND table_name IN ('notification', 'event_consumption')", String.class);
+        assertThat(notificationTables).containsExactlyInAnyOrder("notification", "event_consumption");
+    }
+
+    @Test
+    void notificationWorkflowConsumesOutboxIdempotentlyAndKeepsInboxPrivate() throws Exception {
+        String suffix = Long.toUnsignedString(System.nanoTime());
+        String password = "Notification-Flow-Password-123";
+        long recipientId = registerAndGetId("notification-recipient-" + suffix + "@example.com", password, "Notification Recipient");
+        long outsiderId = registerAndGetId("notification-outsider-" + suffix + "@example.com", password, "Notification Outsider");
+        String recipientToken = accessToken(login("notification-recipient-" + suffix + "@example.com", password));
+        String outsiderToken = accessToken(login("notification-outsider-" + suffix + "@example.com", password));
+        String eventId = UUID.randomUUID().toString();
+        String traceId = cn.heartisland.common.core.trace.TraceId.generate().value();
+        Instant occurredAt = Instant.now();
+        jdbcTemplate.update("""
+                INSERT INTO outbox_event (event_id, event_key, event_type, aggregate_type, aggregate_id,
+                    recipient_id, payload_json, traceparent, schema_version, occurred_at)
+                VALUES (?, ?, 'appointment.accepted', 'appointment', 'appointment-1', ?, ?, ?, 1, ?)
+                """, eventId, eventId, recipientId,
+                "{\"actorId\":123,\"resourceType\":\"APPOINTMENT\",\"resourceId\":\"appointment-1\",\"title\":\"Appointment accepted\",\"content\":\"Your appointment was accepted.\"}",
+                "00-" + traceId + "-" + traceId.substring(0, 16) + "-01", occurredAt);
+
+        notificationOutboxPublisher.publish(outboxEventMapper.findById(eventId));
+        notificationOutboxPublisher.publish(outboxEventMapper.findById(eventId));
+        assertThat(notificationService.unreadCount(new AuthenticatedUser(recipientId, Set.of("USER"), 1L))).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM notification WHERE event_id = ?", Integer.class, eventId)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM event_consumption WHERE consumer_name = 'notification.inbox' AND event_id = ?", Integer.class, eventId)).isEqualTo(1);
+
+        HttpResponse<String> list = apiRequest("GET", "/notifications?unreadOnly=true&limit=10", null, recipientToken, null, null);
+        assertThat(list.statusCode()).withFailMessage(list.body()).isEqualTo(200);
+        String notificationId = body(list).at("/data/0/id").asText();
+        assertThat(body(list).at("/data/0/content").asText()).isEqualTo("Your appointment was accepted.");
+        assertThat(apiRequest("GET", "/notifications/unread-count", null, recipientToken, null, null).statusCode()).isEqualTo(200);
+        assertThat(apiRequest("GET", "/notifications/" + notificationId + "/target", null, recipientToken, null, null).statusCode()).isEqualTo(200);
+        assertThat(apiRequest("POST", "/notifications/" + notificationId + "/read", null, recipientToken, null, null).statusCode()).isEqualTo(204);
+        assertThat(apiRequest("POST", "/notifications/read-all", null, recipientToken, null, null).statusCode()).isEqualTo(204);
+        assertThat(notificationService.unreadCount(new AuthenticatedUser(recipientId, Set.of("USER"), 1L))).isZero();
+        assertThat(apiRequest("GET", "/notifications", null, outsiderToken, null, null).statusCode()).isEqualTo(200);
+        assertThat(apiRequest("GET", "/notifications/" + notificationId + "/target", null, outsiderToken, null, null).statusCode()).isEqualTo(404);
+        assertThat(apiRequest("POST", "/notifications/" + notificationId + "/read", null, outsiderToken, null, null).statusCode()).isEqualTo(204);
     }
 
     @Test
