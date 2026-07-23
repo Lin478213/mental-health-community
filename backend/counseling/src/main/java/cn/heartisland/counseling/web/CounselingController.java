@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
@@ -96,6 +97,50 @@ public class CounselingController {
         return success(counseling.slots(counselorId, optionalDate(from), optionalDate(to)));
     }
 
+    @PostMapping("/appointments")
+    public ApiResponse<CounselingService.AppointmentView> submitAppointment(
+            @Valid @RequestBody AppointmentRequest request,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            Authentication authentication) {
+        return success(counseling.submitAppointment(actor(authentication), request.counselorId(), request.slotId(),
+                request.clientNote(), idempotencyKey));
+    }
+
+    @GetMapping("/appointments")
+    public ApiResponse<List<CounselingService.AppointmentView>> appointments(
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size,
+            Authentication authentication) {
+        return success(counseling.appointments(actor(authentication), status, page, size));
+    }
+
+    @GetMapping("/appointments/{appointmentId}")
+    public ApiResponse<CounselingService.AppointmentView> appointment(@PathVariable long appointmentId,
+                                                                        Authentication authentication) {
+        return success(counseling.appointment(appointmentId, actor(authentication)));
+    }
+
+    @PostMapping("/appointments/{appointmentId}/accept")
+    public ApiResponse<CounselingService.AppointmentView> accept(@PathVariable long appointmentId,
+                                                                  @RequestBody(required = false) ActionNoteRequest request,
+                                                                  Authentication authentication) {
+        return success(counseling.acceptAppointment(appointmentId, actor(authentication), request == null ? null : request.note()));
+    }
+
+    @PostMapping("/appointments/{appointmentId}/reject")
+    public ApiResponse<CounselingService.AppointmentView> reject(@PathVariable long appointmentId,
+                                                                  @RequestBody(required = false) ActionNoteRequest request,
+                                                                  Authentication authentication) {
+        return success(counseling.rejectAppointment(appointmentId, actor(authentication), request == null ? null : request.note()));
+    }
+
+    @PostMapping("/appointments/{appointmentId}/cancel")
+    public ApiResponse<CounselingService.AppointmentView> cancel(@PathVariable long appointmentId,
+                                                                  Authentication authentication) {
+        return success(counseling.cancelAppointment(appointmentId, actor(authentication)));
+    }
+
     @PostMapping("/admin/counselor-applications/{applicationId}/actions")
     public ApiResponse<CounselingService.ApplicationView> review(@PathVariable long applicationId,
                                                                    @Valid @RequestBody ReviewRequest request,
@@ -150,4 +195,6 @@ public class CounselingController {
     public record OverrideRequest(@NotBlank String slotDate, @NotBlank String startTime,
                                   @NotBlank String endTime, @NotBlank String action) { }
     public record ReviewRequest(@NotBlank String action, @NotBlank @Size(max = 1000) String reviewNote) { }
+    public record AppointmentRequest(long counselorId, long slotId, @Size(max = 1000) String clientNote) { }
+    public record ActionNoteRequest(@Size(max = 1000) String note) { }
 }

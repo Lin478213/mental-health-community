@@ -59,7 +59,8 @@ class HeartIslandPackagingIT {
             );
             assertThat(nestedJarEntries(appJar, "BOOT-INF/lib/counseling-0.1.0-SNAPSHOT.jar")).contains(
                     "META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports",
-                    "db/migration/V20260723170000__counseling_create_application_schedule_tables.sql"
+                    "db/migration/V20260723170000__counseling_create_application_schedule_tables.sql",
+                    "db/migration/V20260723172000__counseling_create_appointment_table.sql"
             );
         }
     }

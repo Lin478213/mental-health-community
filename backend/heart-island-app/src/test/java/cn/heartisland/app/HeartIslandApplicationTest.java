@@ -50,6 +50,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import javax.sql.DataSource;
 import java.net.URI;
 import java.time.Duration;
+import java.time.Instant;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -61,6 +62,11 @@ import java.util.Map;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -295,7 +301,8 @@ class HeartIslandApplicationTest {
                 "20260723150000",
                 "20260723160000",
                 "20260723170000",
-                "20260723171000"
+                "20260723171000",
+                "20260723172000"
         );
 
         var outboxColumns = jdbcTemplate.queryForList(
@@ -356,13 +363,13 @@ class HeartIslandApplicationTest {
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() " +
                         "AND table_name IN ('counselor_application', 'counselor_credential', 'counselor_profile', 'expertise', " +
                         "'counselor_expertise', 'counselor_application_expertise', 'counselor_schedule_rule', " +
-                        "'counselor_schedule_override', 'counselor_slot')",
+                        "'counselor_schedule_override', 'counselor_slot', 'appointment')",
                 String.class
         );
         assertThat(counselingTables).containsExactlyInAnyOrder(
                 "counselor_application", "counselor_credential", "counselor_profile", "expertise",
                 "counselor_expertise", "counselor_application_expertise", "counselor_schedule_rule",
-                "counselor_schedule_override", "counselor_slot"
+                "counselor_schedule_override", "counselor_slot", "appointment"
         );
     }
 
@@ -728,6 +735,94 @@ class HeartIslandApplicationTest {
     }
 
     @Test
+    void appointmentWorkflowUsesIdempotencyLocksSlotAndHonorsCancellationWindow() throws Exception {
+        String suffix = Long.toUnsignedString(System.nanoTime());
+        String password = "Appointment-Flow-Password-123";
+        long counselorId = registerAndGetId("appointment-counselor-" + suffix + "@example.com", password, "Appointment Counselor");
+        long clientId = registerAndGetId("appointment-client-" + suffix + "@example.com", password, "Appointment Client");
+        long secondClientId = registerAndGetId("appointment-client-two-" + suffix + "@example.com", password, "Appointment Client Two");
+        jdbcTemplate.update("INSERT INTO counselor_profile (user_id, display_name, introduction, verification_status, created_at, updated_at) VALUES (?, ?, ?, 'APPROVED', ?, ?)",
+                counselorId, "Appointment Counselor", "appointment support", java.time.Instant.now(), java.time.Instant.now());
+        jdbcTemplate.update("INSERT INTO user_role (id, user_id, role_id, granted_by, granted_at, created_at) SELECT ?, ?, id, NULL, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) FROM role WHERE code = 'COUNSELOR'",
+                DefaultIdentifierGenerator.getInstance().nextId(null), counselorId);
+
+        LocalDate slotDate = LocalDate.now(CounselingService.BUSINESS_ZONE).plusDays(3);
+        long slotId = DefaultIdentifierGenerator.getInstance().nextId(null);
+        Instant slotStart = java.time.LocalDateTime.of(slotDate, LocalTime.of(9, 0)).atZone(CounselingService.BUSINESS_ZONE).toInstant();
+        Instant slotEnd = slotStart.plusSeconds(1800);
+        jdbcTemplate.update("""
+                INSERT INTO counselor_slot (id, counselor_id, slot_date, start_time, end_time, start_at_utc, end_at_utc,
+                    status, source_type, created_at, updated_at)
+                VALUES (?, ?, ?, '09:00:00', '09:30:00', ?, ?, 'AVAILABLE', 'RULE', ?, ?)
+                """, slotId, counselorId, java.sql.Date.valueOf(slotDate), java.sql.Timestamp.from(slotStart),
+                java.sql.Timestamp.from(slotEnd), java.time.Instant.now(), java.time.Instant.now());
+
+        String counselorToken = accessToken(login("appointment-counselor-" + suffix + "@example.com", password));
+        String clientToken = accessToken(login("appointment-client-" + suffix + "@example.com", password));
+        String secondClientToken = accessToken(login("appointment-client-two-" + suffix + "@example.com", password));
+        String idempotencyKey = UUID.randomUUID().toString();
+        HttpResponse<String> submitted = apiRequestWithIdempotency("POST", "/appointments",
+                json(Map.of("counselorId", counselorId, "slotId", slotId, "clientNote", "希望进行文字交流")), clientToken, idempotencyKey);
+        assertThat(submitted.statusCode()).withFailMessage(submitted.body()).isEqualTo(200);
+        long appointmentId = body(submitted).at("/data/id").asLong();
+        HttpResponse<String> replay = apiRequestWithIdempotency("POST", "/appointments",
+                json(Map.of("counselorId", counselorId, "slotId", slotId, "clientNote", "different retry body")), clientToken, idempotencyKey);
+        assertThat(replay.statusCode()).isEqualTo(200);
+        assertThat(body(replay).at("/data/id").asLong()).isEqualTo(appointmentId);
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM counselor_slot WHERE id = ?", String.class, slotId)).isEqualTo("LOCKED");
+
+        HttpResponse<String> accepted = apiRequest("POST", "/appointments/" + appointmentId + "/accept",
+                json(Map.of("note", "time confirmed")), counselorToken, null, null);
+        assertThat(accepted.statusCode()).withFailMessage(accepted.body()).isEqualTo(200);
+        HttpResponse<String> cancelled = apiRequest("POST", "/appointments/" + appointmentId + "/cancel", null, clientToken, null, null);
+        assertThat(cancelled.statusCode()).withFailMessage(cancelled.body()).isEqualTo(200);
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM counselor_slot WHERE id = ?", String.class, slotId)).isEqualTo("AVAILABLE");
+
+        LocalDate nearDate = LocalDate.now(CounselingService.BUSINESS_ZONE).plusDays(1);
+        long nearSlotId = insertAppointmentTestSlot(counselorId, nearDate, LocalTime.of(9, 0));
+        HttpResponse<String> nearSubmitted = apiRequestWithIdempotency("POST", "/appointments",
+                json(Map.of("counselorId", counselorId, "slotId", nearSlotId)), clientToken, UUID.randomUUID().toString());
+        long nearAppointmentId = body(nearSubmitted).at("/data/id").asLong();
+        HttpResponse<String> tooLateCancel = apiRequest("POST", "/appointments/" + nearAppointmentId + "/cancel", null, clientToken, null, null);
+        assertThat(tooLateCancel.statusCode()).isEqualTo(409);
+
+        long rejectedSlotId = insertAppointmentTestSlot(counselorId, slotDate.plusDays(1), LocalTime.of(9, 0));
+        HttpResponse<String> rejectedSubmit = apiRequestWithIdempotency("POST", "/appointments",
+                json(Map.of("counselorId", counselorId, "slotId", rejectedSlotId)), secondClientToken, UUID.randomUUID().toString());
+        long rejectedAppointmentId = body(rejectedSubmit).at("/data/id").asLong();
+        HttpResponse<String> rejected = apiRequest("POST", "/appointments/" + rejectedAppointmentId + "/reject",
+                json(Map.of("note", "schedule unavailable")), counselorToken, null, null);
+        assertThat(rejected.statusCode()).withFailMessage(rejected.body()).isEqualTo(200);
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM counselor_slot WHERE id = ?", String.class, rejectedSlotId)).isEqualTo("AVAILABLE");
+
+        long concurrentSlotId = insertAppointmentTestSlot(counselorId, slotDate.plusDays(2), LocalTime.of(9, 0));
+        AuthenticatedUser firstClient = new AuthenticatedUser(clientId, Set.of("USER"), 1L);
+        AuthenticatedUser secondClient = new AuthenticatedUser(secondClientId, Set.of("USER"), 1L);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<CounselingService.AppointmentView> first = executor.submit(() -> submitAfterBarrier(firstClient, counselorId, concurrentSlotId, ready, start));
+            Future<CounselingService.AppointmentView> second = executor.submit(() -> submitAfterBarrier(secondClient, counselorId, concurrentSlotId, ready, start));
+            assertThat(ready.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            int successes = 0;
+            for (Future<CounselingService.AppointmentView> result : List.of(first, second)) {
+                try {
+                    result.get();
+                    successes++;
+                } catch (ExecutionException expected) {
+                    assertThat(expected.getCause()).isInstanceOf(RuntimeException.class);
+                }
+            }
+            assertThat(successes).isEqualTo(1);
+            assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM appointment WHERE slot_id = ? AND status = 'PENDING'", Integer.class, concurrentSlotId)).isEqualTo(1);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void superAdminBootstrapIsOneShotAndAuditedWithoutRecordingSecret() {
         String suffix = Long.toUnsignedString(System.nanoTime());
         String email = "bootstrap-" + suffix + "@example.com";
@@ -896,17 +991,53 @@ class HeartIslandApplicationTest {
 
     private HttpResponse<String> apiRequest(String method, String path, String requestBody, String accessToken,
                                             String cookie, String origin) throws Exception {
+        return apiRequest(method, path, requestBody, accessToken, cookie, origin, null);
+    }
+
+    private HttpResponse<String> apiRequestWithIdempotency(String method, String path, String requestBody,
+                                                           String accessToken, String idempotencyKey) throws Exception {
+        return apiRequest(method, path, requestBody, accessToken, null, null, idempotencyKey);
+    }
+
+    private HttpResponse<String> apiRequest(String method, String path, String requestBody, String accessToken,
+                                            String cookie, String origin, String idempotencyKey) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api" + path))
                 .header("Accept", "application/json");
         if (accessToken != null) request.header("Authorization", "Bearer " + accessToken);
         if (cookie != null) request.header("Cookie", cookie);
         if (origin != null) request.header("Origin", origin);
+        if (idempotencyKey != null) request.header("Idempotency-Key", idempotencyKey);
         if (requestBody != null) {
             request.header("Content-Type", "application/json").method(method, HttpRequest.BodyPublishers.ofString(requestBody));
         } else {
             request.method(method, HttpRequest.BodyPublishers.noBody());
         }
         return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private long insertAppointmentTestSlot(long counselorId, LocalDate date, LocalTime start) {
+        long slotId = DefaultIdentifierGenerator.getInstance().nextId(null);
+        Instant slotStart = java.time.LocalDateTime.of(date, start).atZone(CounselingService.BUSINESS_ZONE).toInstant();
+        jdbcTemplate.update("""
+                INSERT INTO counselor_slot (id, counselor_id, slot_date, start_time, end_time, start_at_utc, end_at_utc,
+                    status, source_type, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'AVAILABLE', 'RULE', ?, ?)
+                """, slotId, counselorId, java.sql.Date.valueOf(date), java.sql.Time.valueOf(start),
+                java.sql.Time.valueOf(start.plusMinutes(30)), java.sql.Timestamp.from(slotStart),
+                java.sql.Timestamp.from(slotStart.plusSeconds(1800)), Instant.now(), Instant.now());
+        return slotId;
+    }
+
+    private CounselingService.AppointmentView submitAfterBarrier(AuthenticatedUser actor, long counselorId, long slotId,
+                                                                  CountDownLatch ready, CountDownLatch start) {
+        try {
+            ready.countDown();
+            assertThat(start.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            return counselingService.submitAppointment(actor, counselorId, slotId, null, UUID.randomUUID().toString());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(interrupted);
+        }
     }
 
     private JsonNode body(HttpResponse<String> response) throws Exception {

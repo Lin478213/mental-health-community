@@ -16,6 +16,7 @@ import cn.heartisland.counseling.CounselingException;
 import cn.heartisland.user.model.UserAccount;
 import cn.heartisland.user.repository.UserRepository;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,6 +29,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -38,6 +40,7 @@ import java.util.function.LongSupplier;
 public class CounselingService {
     public static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
     private static final int DEFAULT_GENERATION_DAYS = 60;
+    private static final Set<String> APPOINTMENT_STATUSES = Set.of("PENDING", "ACCEPTED", "REJECTED", "CANCELLED", "IN_PROGRESS", "COMPLETED");
 
     private final JdbcTemplate jdbc;
     private final LongSupplier ids;
@@ -245,6 +248,128 @@ public class CounselingService {
                 counselorId, Date.valueOf(start), Date.valueOf(end));
     }
 
+    @Transactional(noRollbackFor = DuplicateKeyException.class)
+    public AppointmentView submitAppointment(AuthenticatedUser actor, long counselorId, long slotId,
+                                             String requestNote, String idempotencyKey) {
+        requireActiveUser(actor.userId());
+        String key = requiredIdempotencyKey(idempotencyKey);
+        String note = optionalText(requestNote, 1000);
+        var existing = jdbc.query("SELECT id, counselor_id, slot_id FROM appointment WHERE user_id = ? AND idempotency_key = ?",
+                (rs, row) -> new ExistingAppointment(rs.getLong(1), rs.getLong(2), rs.getLong(3)), actor.userId(), key)
+                .stream().findFirst();
+        if (existing.isPresent()) {
+            if (existing.get().counselorId() != counselorId || existing.get().slotId() != slotId) {
+                throw new CounselingException(CounselingErrorCode.APPOINTMENT_CONFLICT, "idempotency key reused");
+            }
+            return appointmentView(existing.get().id(), actor.userId());
+        }
+
+        SlotRow slot = lockSlot(slotId);
+        Instant now = Instant.now();
+        if (slot.counselorId() != counselorId || !"AVAILABLE".equals(slot.status()) || !slot.startAt().isAfter(now)) {
+            throw new CounselingException(CounselingErrorCode.APPOINTMENT_CONFLICT, "slot unavailable");
+        }
+        long appointmentId = ids.getAsLong();
+        try {
+            jdbc.update("""
+                    INSERT INTO appointment (id, slot_id, user_id, counselor_id, status, request_note,
+                        idempotency_key, created_at, updated_at, created_trace_id, updated_trace_id)
+                    VALUES (?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?)
+                    """, appointmentId, slotId, actor.userId(), counselorId, note, key, now, now, traceId(), traceId());
+        } catch (DuplicateKeyException duplicate) {
+            var concurrent = jdbc.query("SELECT id, counselor_id, slot_id FROM appointment WHERE user_id = ? AND idempotency_key = ?",
+                    (rs, row) -> new ExistingAppointment(rs.getLong(1), rs.getLong(2), rs.getLong(3)), actor.userId(), key)
+                    .stream().findFirst();
+            if (concurrent.isPresent() && concurrent.get().counselorId() == counselorId && concurrent.get().slotId() == slotId) {
+                return appointmentView(concurrent.get().id(), actor.userId());
+            }
+            throw new CounselingException(CounselingErrorCode.APPOINTMENT_CONFLICT, "duplicate appointment");
+        }
+        if (jdbc.update("UPDATE counselor_slot SET status = 'LOCKED', active_appointment_id = ?, updated_at = ? WHERE id = ? AND status = 'AVAILABLE'",
+                appointmentId, now, slotId) != 1) {
+            throw new CounselingException(CounselingErrorCode.APPOINTMENT_CONFLICT, "slot changed");
+        }
+        audit(actor, "APPOINTMENT_SUBMITTED", appointmentId);
+        return appointmentView(appointmentId, actor.userId());
+    }
+
+    public List<AppointmentView> appointments(AuthenticatedUser actor, String status, int page, int size) {
+        String requested = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
+        if (requested != null && !APPOINTMENT_STATUSES.contains(requested)) {
+            throw new CounselingException(CounselingErrorCode.INVALID_REQUEST, "appointment status");
+        }
+        int boundedSize = Math.max(1, Math.min(size, 100));
+        int boundedPage = Math.max(1, page);
+        return jdbc.query("""
+                SELECT a.id, a.slot_id, a.user_id, a.counselor_id, a.status, a.request_note, a.decision_note,
+                       a.accepted_at, a.cancelled_at, a.started_at, a.completed_at, a.created_at, a.updated_at,
+                       s.start_at_utc, s.end_at_utc
+                  FROM appointment a JOIN counselor_slot s ON s.id = a.slot_id
+                 WHERE (a.user_id = ? OR a.counselor_id = ?) AND (? IS NULL OR a.status = ?)
+                 ORDER BY a.created_at DESC, a.id DESC LIMIT ? OFFSET ?
+                """, (rs, row) -> appointment(rs), actor.userId(), actor.userId(), requested, requested,
+                boundedSize, (boundedPage - 1) * boundedSize);
+    }
+
+    public AppointmentView appointment(long appointmentId, AuthenticatedUser actor) {
+        return appointmentView(appointmentId, actor.userId());
+    }
+
+    @Transactional
+    public AppointmentView acceptAppointment(long appointmentId, AuthenticatedUser actor, String decisionNote) {
+        AppointmentRow current = appointmentIdentity(appointmentId);
+        requireCounselor(actor);
+        if (current.counselorId() != actor.userId()) throw new CounselingException(CounselingErrorCode.ACCESS_DENIED, "appointment counselor");
+        lockSlot(current.slotId());
+        AppointmentRow row = lockAppointment(appointmentId);
+        if (!"PENDING".equals(row.status())) throw new CounselingException(CounselingErrorCode.APPOINTMENT_CONFLICT, "appointment finalized");
+        Instant now = Instant.now();
+        jdbc.update("UPDATE appointment SET status = 'ACCEPTED', decision_note = ?, accepted_at = ?, updated_at = ?, updated_trace_id = ? WHERE id = ? AND status = 'PENDING'",
+                optionalText(decisionNote, 1000), now, now, traceId(), appointmentId);
+        audit(actor, "APPOINTMENT_ACCEPTED", appointmentId);
+        return appointmentView(appointmentId, actor.userId());
+    }
+
+    @Transactional
+    public AppointmentView rejectAppointment(long appointmentId, AuthenticatedUser actor, String decisionNote) {
+        AppointmentRow current = appointmentIdentity(appointmentId);
+        requireCounselor(actor);
+        if (current.counselorId() != actor.userId()) throw new CounselingException(CounselingErrorCode.ACCESS_DENIED, "appointment counselor");
+        lockSlot(current.slotId());
+        AppointmentRow row = lockAppointment(appointmentId);
+        if (!"PENDING".equals(row.status())) throw new CounselingException(CounselingErrorCode.APPOINTMENT_CONFLICT, "appointment finalized");
+        Instant now = Instant.now();
+        jdbc.update("UPDATE appointment SET status = 'REJECTED', decision_note = ?, updated_at = ?, updated_trace_id = ? WHERE id = ? AND status = 'PENDING'",
+                optionalText(decisionNote, 1000), now, traceId(), appointmentId);
+        releaseSlot(appointmentId, now);
+        audit(actor, "APPOINTMENT_REJECTED", appointmentId);
+        return appointmentView(appointmentId, actor.userId());
+    }
+
+    @Transactional
+    public AppointmentView cancelAppointment(long appointmentId, AuthenticatedUser actor) {
+        AppointmentRow current = appointmentIdentity(appointmentId);
+        boolean client = current.userId() == actor.userId();
+        if (!client && current.counselorId() != actor.userId()) {
+            throw new CounselingException(CounselingErrorCode.ACCESS_DENIED, "appointment participant");
+        }
+        if (!client) requireCounselor(actor);
+        lockSlot(current.slotId());
+        AppointmentRow row = lockAppointment(appointmentId);
+        if (!Set.of("PENDING", "ACCEPTED").contains(row.status())) {
+            throw new CounselingException(CounselingErrorCode.APPOINTMENT_CONFLICT, "appointment cannot cancel");
+        }
+        Instant now = Instant.now();
+        if (client && !row.startAt().isAfter(now.plus(Duration.ofHours(24)))) {
+            throw new CounselingException(CounselingErrorCode.APPOINTMENT_CONFLICT, "cancellation window");
+        }
+        jdbc.update("UPDATE appointment SET status = 'CANCELLED', cancelled_at = ?, updated_at = ?, updated_trace_id = ? WHERE id = ? AND status IN ('PENDING','ACCEPTED')",
+                now, now, traceId(), appointmentId);
+        releaseSlot(appointmentId, now);
+        audit(actor, "APPOINTMENT_CANCELLED", appointmentId);
+        return appointmentView(appointmentId, actor.userId());
+    }
+
     public int generateSlots(LocalDate from, int days) {
         LocalDate first = from == null ? LocalDate.now(BUSINESS_ZONE) : from;
         int count = 0;
@@ -281,6 +406,46 @@ public class CounselingService {
         }
         closeUnwantedAvailableSlots(counselorId, date, desired);
         return processed;
+    }
+
+    private AppointmentView appointmentView(long appointmentId, long actorId) {
+        var visible = jdbc.query("""
+                SELECT a.id, a.slot_id, a.user_id, a.counselor_id, a.status, a.request_note, a.decision_note,
+                       a.accepted_at, a.cancelled_at, a.started_at, a.completed_at, a.created_at, a.updated_at,
+                       s.start_at_utc, s.end_at_utc
+                  FROM appointment a JOIN counselor_slot s ON s.id = a.slot_id
+                 WHERE a.id = ? AND (a.user_id = ? OR a.counselor_id = ?)
+                """, (rs, row) -> appointment(rs), appointmentId, actorId, actorId);
+        if (!visible.isEmpty()) return visible.getFirst();
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM appointment WHERE id = ?", Integer.class, appointmentId) == 1) {
+            throw new CounselingException(CounselingErrorCode.ACCESS_DENIED, "appointment participant");
+        }
+        throw new CounselingException(CounselingErrorCode.APPOINTMENT_NOT_FOUND, "appointment");
+    }
+
+    private AppointmentRow appointmentIdentity(long appointmentId) {
+        return jdbc.query("SELECT a.id, a.slot_id, a.user_id, a.counselor_id, a.status, a.request_note, a.decision_note, a.accepted_at, a.cancelled_at, a.started_at, a.completed_at, a.created_at, a.updated_at, s.start_at_utc, s.end_at_utc FROM appointment a JOIN counselor_slot s ON s.id = a.slot_id WHERE a.id = ?",
+                (rs, row) -> appointmentRow(rs), appointmentId).stream().findFirst()
+                .orElseThrow(() -> new CounselingException(CounselingErrorCode.APPOINTMENT_NOT_FOUND, "appointment"));
+    }
+
+    private AppointmentRow lockAppointment(long appointmentId) {
+        return jdbc.query("SELECT a.id, a.slot_id, a.user_id, a.counselor_id, a.status, a.request_note, a.decision_note, a.accepted_at, a.cancelled_at, a.started_at, a.completed_at, a.created_at, a.updated_at, s.start_at_utc, s.end_at_utc FROM appointment a JOIN counselor_slot s ON s.id = a.slot_id WHERE a.id = ? FOR UPDATE",
+                (rs, row) -> appointmentRow(rs), appointmentId).stream().findFirst()
+                .orElseThrow(() -> new CounselingException(CounselingErrorCode.APPOINTMENT_NOT_FOUND, "appointment"));
+    }
+
+    private SlotRow lockSlot(long slotId) {
+        return jdbc.query("SELECT id, counselor_id, status, active_appointment_id, start_at_utc, end_at_utc FROM counselor_slot WHERE id = ? FOR UPDATE",
+                (rs, row) -> new SlotRow(rs.getLong("id"), rs.getLong("counselor_id"), rs.getString("status"),
+                        rs.getObject("active_appointment_id", Long.class), rs.getTimestamp("start_at_utc").toInstant(),
+                        rs.getTimestamp("end_at_utc").toInstant()), slotId).stream().findFirst()
+                .orElseThrow(() -> new CounselingException(CounselingErrorCode.SLOT_NOT_FOUND, "slot"));
+    }
+
+    private void releaseSlot(long appointmentId, Instant now) {
+        jdbc.update("UPDATE counselor_slot SET status = 'AVAILABLE', active_appointment_id = NULL, updated_at = ? WHERE active_appointment_id = ? AND status = 'LOCKED'",
+                now, appointmentId);
     }
 
     private void closeUnwantedAvailableSlots(long counselorId, LocalDate date, List<Range> desired) {
@@ -434,6 +599,19 @@ public class CounselingService {
         return value.trim();
     }
 
+    private static String optionalText(String value, int max) {
+        if (value == null || value.isBlank()) return null;
+        if (value.trim().length() > max) throw new CounselingException(CounselingErrorCode.INVALID_REQUEST, "text length");
+        return value.trim();
+    }
+
+    private static String requiredIdempotencyKey(String value) {
+        if (value == null || value.isBlank() || value.trim().length() > 100) {
+            throw new CounselingException(CounselingErrorCode.INVALID_REQUEST, "idempotency key");
+        }
+        return value.trim();
+    }
+
     private static void validateRange(int weekday, LocalTime start, LocalTime end) {
         if (weekday < 1 || weekday > 7 || start == null || end == null || !start.isBefore(end)
                 || start.getSecond() != 0 || end.getSecond() != 0 || start.getNano() != 0 || end.getNano() != 0
@@ -450,6 +628,27 @@ public class CounselingService {
                 action, "COUNSELING", Long.toString(resourceId), AuditResult.SUCCESS, null, 0L, Instant.now()));
     }
 
+    private static AppointmentView appointment(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new AppointmentView(Long.toString(rs.getLong("id")), Long.toString(rs.getLong("slot_id")),
+                Long.toString(rs.getLong("user_id")), Long.toString(rs.getLong("counselor_id")), rs.getString("status"),
+                rs.getString("request_note"), rs.getString("decision_note"), rs.getTimestamp("start_at_utc").toInstant(),
+                rs.getTimestamp("end_at_utc").toInstant(), instant(rs, "accepted_at"), instant(rs, "cancelled_at"),
+                instant(rs, "started_at"), instant(rs, "completed_at"), rs.getTimestamp("created_at").toInstant(),
+                rs.getTimestamp("updated_at").toInstant());
+    }
+
+    private static AppointmentRow appointmentRow(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new AppointmentRow(rs.getLong("id"), rs.getLong("slot_id"), rs.getLong("user_id"), rs.getLong("counselor_id"),
+                rs.getString("status"), rs.getString("request_note"), rs.getString("decision_note"), instant(rs, "accepted_at"),
+                instant(rs, "cancelled_at"), instant(rs, "started_at"), instant(rs, "completed_at"), rs.getTimestamp("created_at").toInstant(),
+                rs.getTimestamp("updated_at").toInstant(), instant(rs, "start_at_utc"), instant(rs, "end_at_utc"));
+    }
+
+    private static Instant instant(java.sql.ResultSet rs, String column) throws java.sql.SQLException {
+        java.sql.Timestamp value = rs.getTimestamp(column);
+        return value == null ? null : value.toInstant();
+    }
+
     public enum ReviewAction { APPROVE("APPROVED"), REJECT("REJECTED"), NEEDS_INFO("NEEDS_INFO");
         private final String status;
         ReviewAction(String status) { this.status = status; }
@@ -460,6 +659,12 @@ public class CounselingService {
                                       Instant createdAt, Timestamp reviewedAt, String reviewNote) { }
     private record Range(LocalTime start, LocalTime end) { }
     private record OverrideRow(LocalTime start, LocalTime end, OverrideAction action) { }
+    private record ExistingAppointment(long id, long counselorId, long slotId) { }
+    private record SlotRow(long id, long counselorId, String status, Long activeAppointmentId, Instant startAt, Instant endAt) { }
+    private record AppointmentRow(long id, long slotId, long userId, long counselorId, String status,
+                                  String requestNote, String decisionNote, Instant acceptedAt, Instant cancelledAt,
+                                  Instant startedAt, Instant completedAt, Instant createdAt, Instant updatedAt,
+                                  Instant startAt, Instant endAt) { }
     public record ApplicationView(String id, String status, String introduction, List<String> credentialFileIds,
                                   List<String> expertiseCodes, Instant createdAt, Instant reviewedAt, String reviewNote) { }
     public record ProfileView(String id, String displayName, String introduction, String verificationStatus,
@@ -470,4 +675,8 @@ public class CounselingService {
                                String action) { }
     public record SlotView(String id, String counselorId, LocalDate slotDate, LocalTime startTime, LocalTime endTime,
                            Instant startAtUtc, Instant endAtUtc, String status, String sourceType) { }
+    public record AppointmentView(String id, String slotId, String userId, String counselorId, String status,
+                                  String requestNote, String decisionNote, Instant startAt, Instant endAt,
+                                  Instant acceptedAt, Instant cancelledAt, Instant startedAt, Instant completedAt,
+                                  Instant createdAt, Instant updatedAt) { }
 }
