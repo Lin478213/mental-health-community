@@ -48,6 +48,14 @@ docker compose cp mysql:/tmp/heart_island.sql data/backups/heart_island.sql
 
 恢复前必须在隔离环境中验证备份。创建新的空数据库、导入、检查 Flyway 版本和健康接口后，才能把相同流程用于灾难恢复。不得覆盖正在使用的数据库，也不得把备份提交到 Git。
 
+## 演示数据
+
+服务健康后可通过网关生成两个随机本地演示账号、一条动态、点赞和关注关系。脚本仅调用公开 API，不绕过密码哈希、鉴权或审计边界，并在控制台输出本次生成的临时登录信息：
+
+```powershell
+.\docker\demo\seed.ps1 -GatewayUrl http://localhost:8080
+```
+
 ## 凭据来源
 
 `.env` 是唯一凭据来源。MySQL root / migration / app 三个密码通过 Compose top-level `secrets` 从环境变量映射到 `/run/secrets/*`，容器只读取文件，不把密码烘焙进镜像。Redis 仍沿用环境变量驱动的本地开发密码。
