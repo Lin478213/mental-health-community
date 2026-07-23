@@ -8,6 +8,7 @@ import cn.heartisland.user.UserException;
 import cn.heartisland.user.model.AccountStatus;
 import cn.heartisland.user.model.UserAccount;
 import cn.heartisland.user.repository.UserRepository;
+import cn.heartisland.user.session.RefreshSessionService;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -35,7 +36,7 @@ class UserAccountServiceTest {
         when(passwords.hash("correct-password")).thenReturn("bcrypt-hash");
         when(users.findById(42L)).thenReturn(Optional.of(created));
 
-        UserAccount result = new UserAccountService(users, passwords, accessTokens, () -> 42L)
+        UserAccount result = new UserAccountService(users, passwords, accessTokens, () -> 42L, mock(RefreshSessionService.class))
                 .register(" User@Example.com ", "correct-password", "  Alice  ");
 
         assertThat(result).isEqualTo(created);
@@ -48,7 +49,7 @@ class UserAccountServiceTest {
         when(users.findByEmail("user@example.com")).thenReturn(Optional.of(account(42L, AccountStatus.ACTIVE)));
 
         assertThatThrownBy(() -> new UserAccountService(users, mock(PasswordHasher.class),
-                mock(AccessTokenService.class), () -> 43L).register("user@example.com", "correct-password", "Alice"))
+                mock(AccessTokenService.class), () -> 43L, mock(RefreshSessionService.class)).register("user@example.com", "correct-password", "Alice"))
                 .isInstanceOf(UserException.class)
                 .extracting("errorCode")
                 .isEqualTo(UserErrorCode.EMAIL_ALREADY_REGISTERED);
@@ -61,7 +62,7 @@ class UserAccountServiceTest {
         AccessTokenService accessTokens = mock(AccessTokenService.class);
         when(users.findByEmail("user@example.com")).thenReturn(Optional.of(account(42L, AccountStatus.DISABLED)));
 
-        assertThatThrownBy(() -> new UserAccountService(users, passwords, accessTokens, () -> 43L)
+        assertThatThrownBy(() -> new UserAccountService(users, passwords, accessTokens, () -> 43L, mock(RefreshSessionService.class))
                 .authenticate("user@example.com", "correct-password"))
                 .isInstanceOf(UserException.class)
                 .extracting("errorCode")
@@ -79,7 +80,7 @@ class UserAccountServiceTest {
         when(accessTokens.issue(anyLong(), any(), anyLong())).thenReturn(new IssuedAccessToken(
                 "access-token", Instant.now().plusSeconds(900), Duration.ofMinutes(15)));
 
-        AuthenticationResult result = new UserAccountService(users, passwords, accessTokens, () -> 43L)
+        AuthenticationResult result = new UserAccountService(users, passwords, accessTokens, () -> 43L, mock(RefreshSessionService.class))
                 .authenticate("user@example.com", "correct-password");
 
         assertThat(result.accessToken()).isEqualTo("access-token");

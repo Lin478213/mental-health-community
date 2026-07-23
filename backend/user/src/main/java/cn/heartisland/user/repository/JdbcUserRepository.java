@@ -68,6 +68,30 @@ public class JdbcUserRepository implements UserRepository {
         }
     }
 
+    @Override
+    public void updateProfile(long userId, String nickname, Long avatarFileId, String bio) {
+        String traceId = traceContext.currentTraceId().orElseGet(TraceId::generate).value();
+        if (jdbc.update("""
+                UPDATE app_user SET nickname = ?, avatar_file_id = ?, bio = ?, updated_at = ?,
+                    updated_trace_id = ?, version = version + 1
+                 WHERE id = ? AND deleted = 0
+                """, nickname, avatarFileId, bio, Instant.now(), traceId, userId) != 1) {
+            throw new IllegalStateException("account not found while updating profile");
+        }
+    }
+
+    @Override
+    public void updatePassword(long userId, String passwordHash) {
+        String traceId = traceContext.currentTraceId().orElseGet(TraceId::generate).value();
+        if (jdbc.update("""
+                UPDATE app_user SET password_hash = ?, must_change_password = 0, token_version = token_version + 1,
+                    updated_at = ?, updated_trace_id = ?, version = version + 1
+                 WHERE id = ? AND deleted = 0
+                """, passwordHash, Instant.now(), traceId, userId) != 1) {
+            throw new IllegalStateException("account not found while changing password");
+        }
+    }
+
     private UserAccount mapAccount(ResultSet rs) throws java.sql.SQLException {
         long userId = rs.getLong("id");
         return new UserAccount(userId, rs.getString("email"), rs.getString("password_hash"),

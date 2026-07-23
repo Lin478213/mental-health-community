@@ -7,6 +7,7 @@ import cn.heartisland.user.UserException;
 import cn.heartisland.user.model.AccountStatus;
 import cn.heartisland.user.model.UserAccount;
 import cn.heartisland.user.repository.UserRepository;
+import cn.heartisland.user.session.RefreshSessionService;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,13 +20,16 @@ public class UserAccountService {
     private final PasswordHasher passwordHasher;
     private final AccessTokenService accessTokens;
     private final LongSupplier idGenerator;
+    private final RefreshSessionService sessions;
 
     public UserAccountService(UserRepository users, PasswordHasher passwordHasher,
-                              AccessTokenService accessTokens, LongSupplier idGenerator) {
+                              AccessTokenService accessTokens, LongSupplier idGenerator,
+                              RefreshSessionService sessions) {
         this.users = users;
         this.passwordHasher = passwordHasher;
         this.accessTokens = accessTokens;
         this.idGenerator = idGenerator;
+        this.sessions = sessions;
     }
 
     @Transactional
@@ -63,6 +67,30 @@ public class UserAccountService {
     public AuthenticationResult issueAccess(UserAccount account) {
         var issued = accessTokens.issue(account.id(), account.roles(), account.tokenVersion());
         return new AuthenticationResult(account, issued.token(), issued.expiresIn());
+    }
+
+    public UserAccount get(long userId) {
+        return users.findById(userId).orElseThrow(() -> new UserException(UserErrorCode.ACCOUNT_NOT_FOUND, "user id"));
+    }
+
+    @Transactional
+    public UserAccount updateProfile(long userId, String nickname, Long avatarFileId, String bio) {
+        UserAccount current = get(userId);
+        String normalizedNickname = normalizeNickname(nickname, current.email());
+        if (bio != null && bio.length() > 500) throw new IllegalArgumentException("bio length is invalid");
+        users.updateProfile(userId, normalizedNickname, avatarFileId, bio == null ? null : bio.trim());
+        return get(userId);
+    }
+
+    @Transactional
+    public void changePassword(long userId, String currentPassword, String newPassword) {
+        UserAccount account = get(userId);
+        if (!passwordHasher.matches(currentPassword, account.passwordHash())) {
+            throw new UserException(UserErrorCode.CURRENT_PASSWORD_INVALID, "current password mismatch");
+        }
+        validatePassword(newPassword);
+        users.updatePassword(userId, passwordHasher.hash(newPassword));
+        sessions.revokeAll(userId);
     }
 
     static String normalizeEmail(String email) {

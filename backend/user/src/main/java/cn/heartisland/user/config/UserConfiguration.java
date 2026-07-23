@@ -11,6 +11,7 @@ import cn.heartisland.user.session.JdbcRefreshSessionRepository;
 import cn.heartisland.user.session.RefreshSessionRepository;
 import cn.heartisland.user.session.RefreshSessionService;
 import cn.heartisland.user.web.AuthController;
+import cn.heartisland.user.web.UserProfileController;
 import com.baomidou.mybatisplus.core.incrementer.DefaultIdentifierGenerator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -39,12 +40,6 @@ public class UserConfiguration {
     }
 
     @Bean
-    UserAccountService userAccountService(UserRepository users, PasswordHasher passwordHasher,
-                                          AccessTokenService accessTokens, LongSupplier userIdGenerator) {
-        return new UserAccountService(users, passwordHasher, accessTokens, userIdGenerator);
-    }
-
-    @Bean
     RefreshSessionRepository refreshSessionRepository(JdbcTemplate jdbcTemplate) {
         return new JdbcRefreshSessionRepository(jdbcTemplate);
     }
@@ -57,9 +52,21 @@ public class UserConfiguration {
     }
 
     @Bean
+    UserAccountService userAccountService(UserRepository users, PasswordHasher passwordHasher,
+                                          AccessTokenService accessTokens, LongSupplier userIdGenerator,
+                                          RefreshSessionService sessions) {
+        return new UserAccountService(users, passwordHasher, accessTokens, userIdGenerator, sessions);
+    }
+
+    @Bean
     AuthController authController(UserAccountService accounts, RefreshSessionService sessions,
                                   TraceContextView traceContext,
                                   cn.heartisland.common.web.config.CommonWebProperties webProperties) {
         return new AuthController(accounts, sessions, traceContext, webProperties);
+    }
+
+    @Bean
+    UserProfileController userProfileController(UserAccountService accounts, TraceContextView traceContext) {
+        return new UserProfileController(accounts, traceContext);
     }
 }
