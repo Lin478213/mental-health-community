@@ -1,0 +1,21 @@
+package cn.heartisland.user;
+
+import cn.heartisland.common.core.error.ErrorCode;
+
+public enum UserErrorCode implements ErrorCode {
+    EMAIL_ALREADY_REGISTERED("USER-409-001", "该邮箱已注册"),
+    ACCOUNT_NOT_FOUND("USER-404-001", "用户不存在"),
+    ACCOUNT_DISABLED("USER-403-001", "账号不可用"),
+    INVALID_CREDENTIALS("USER-401-001", "邮箱或密码错误");
+
+    private final String code;
+    private final String message;
+
+    UserErrorCode(String code, String message) {
+        this.code = code;
+        this.message = message;
+    }
+
+    @Override public String code() { return code; }
+    @Override public String message() { return message; }
+}
