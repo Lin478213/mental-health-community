@@ -27,9 +27,12 @@ public class MessagingService {
     private final LongSupplier ids;
     private final TransactionalAuditService audit;
     private final TraceContextView traceContext;
+    private final AnonymousMessagingService anonymousMessaging;
 
-    public MessagingService(JdbcTemplate jdbc, LongSupplier ids, TransactionalAuditService audit, TraceContextView traceContext) {
+    public MessagingService(JdbcTemplate jdbc, LongSupplier ids, TransactionalAuditService audit, TraceContextView traceContext,
+                            AnonymousMessagingService anonymousMessaging) {
         this.jdbc = jdbc; this.ids = ids; this.audit = audit; this.traceContext = traceContext;
+        this.anonymousMessaging = anonymousMessaging;
     }
 
     @Transactional
@@ -147,6 +150,7 @@ public class MessagingService {
         if (blocked) jdbc.update("INSERT IGNORE INTO user_block (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)", actor.userId(), targetId, Instant.now());
         else jdbc.update("DELETE FROM user_block WHERE blocker_id = ? AND blocked_id = ?", actor.userId(), targetId);
         if (blocked) jdbc.update("UPDATE direct_conversation c JOIN direct_conversation_participant p ON p.conversation_id = c.id SET c.status = 'CLOSED', c.updated_at = ? WHERE p.user_id = ? AND c.status = 'ACTIVE' AND EXISTS (SELECT 1 FROM direct_conversation_participant p2 WHERE p2.conversation_id = c.id AND p2.user_id = ?)", Instant.now(), actor.userId(), targetId);
+        if (blocked) anonymousMessaging.closeForBlock(actor.userId(), targetId);
     }
 
     @Transactional

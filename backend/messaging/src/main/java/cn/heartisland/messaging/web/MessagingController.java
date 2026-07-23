@@ -7,6 +7,7 @@ import cn.heartisland.common.security.AuthErrorCode;
 import cn.heartisland.common.security.auth.AuthenticatedUser;
 import cn.heartisland.common.web.error.BusinessException;
 import cn.heartisland.messaging.service.MessagingService;
+import cn.heartisland.messaging.service.AnonymousMessagingService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -27,10 +28,12 @@ import java.util.List;
 @RestController
 public class MessagingController {
     private final MessagingService messaging;
+    private final AnonymousMessagingService anonymous;
     private final TraceContextView traceContext;
 
-    public MessagingController(MessagingService messaging, TraceContextView traceContext) {
+    public MessagingController(MessagingService messaging, AnonymousMessagingService anonymous, TraceContextView traceContext) {
         this.messaging = messaging;
+        this.anonymous = anonymous;
         this.traceContext = traceContext;
     }
 
@@ -110,6 +113,44 @@ public class MessagingController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/anonymous-greetings")
+    public ApiResponse<AnonymousMessagingService.GreetingView> createAnonymousGreeting(
+            @Valid @RequestBody AnonymousGreetingRequest request, Authentication authentication) {
+        return success(anonymous.createGreeting(actor(authentication), request.sourceRefId(), request.greeting()));
+    }
+
+    @GetMapping("/anonymous-greetings")
+    public ApiResponse<List<AnonymousMessagingService.GreetingView>> anonymousGreetings(
+            @RequestParam(required = false) String status, Authentication authentication) {
+        return success(anonymous.greetings(actor(authentication), status));
+    }
+
+    @PostMapping("/anonymous-greetings/{greetingId}/accept")
+    public ApiResponse<AnonymousMessagingService.ConversationView> acceptAnonymousGreeting(
+            @PathVariable long greetingId, Authentication authentication) {
+        return success(anonymous.accept(greetingId, actor(authentication)));
+    }
+
+    @GetMapping("/anonymous-conversations/{conversationId}/messages")
+    public ApiResponse<List<AnonymousMessagingService.MessageView>> anonymousMessages(
+            @PathVariable long conversationId, @RequestParam(required = false) String cursor,
+            @RequestParam(defaultValue = "50") int limit, Authentication authentication) {
+        return success(anonymous.messages(conversationId, actor(authentication), parseCursor(cursor), limit));
+    }
+
+    @PostMapping("/anonymous-conversations/{conversationId}/read")
+    public ResponseEntity<Void> anonymousRead(@PathVariable long conversationId, @Valid @RequestBody ReadRequest request,
+                                               Authentication authentication) {
+        anonymous.markRead(conversationId, actor(authentication), request.seq());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/anonymous-conversations/{conversationId}/exit")
+    public ResponseEntity<Void> anonymousExit(@PathVariable long conversationId, Authentication authentication) {
+        anonymous.exit(conversationId, actor(authentication));
+        return ResponseEntity.noContent().build();
+    }
+
     private AuthenticatedUser actor(Authentication authentication) {
         if (authentication == null || !(authentication.getPrincipal() instanceof AuthenticatedUser user)) {
             throw new BusinessException(AuthErrorCode.UNAUTHENTICATED, "messaging endpoint without principal");
@@ -135,4 +176,5 @@ public class MessagingController {
     public record CreateRequest(@NotNull Long recipientId, @NotBlank @Size(max = 1000) String greeting) { }
     public record ReadRequest(long seq) { }
     public record ReportRequest(@NotBlank @Size(max = 30) String reason, @Size(max = 1000) String description) { }
+    public record AnonymousGreetingRequest(long sourceRefId, @NotBlank @Size(max = 1000) String greeting) { }
 }

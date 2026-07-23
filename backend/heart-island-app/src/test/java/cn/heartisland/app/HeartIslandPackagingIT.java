@@ -52,7 +52,8 @@ class HeartIslandPackagingIT {
             );
             assertThat(nestedJarEntries(appJar, "BOOT-INF/lib/messaging-0.1.0-SNAPSHOT.jar")).contains(
                     "META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports",
-                    "db/migration/V20260723150000__messaging_create_direct_tables.sql"
+                    "db/migration/V20260723150000__messaging_create_direct_tables.sql",
+                    "db/migration/V20260723160000__messaging_create_anonymous_chat_tables.sql"
             );
         }
     }

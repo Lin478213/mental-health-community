@@ -17,9 +17,13 @@ import cn.heartisland.common.security.token.ReauthTokenService;
 import cn.heartisland.common.security.bootstrap.BootstrapSuperAdmin;
 import cn.heartisland.common.security.bootstrap.SuperAdminBootstrapProbe;
 import cn.heartisland.common.scheduling.service.ScheduledTaskExecutor;
+import cn.heartisland.common.scheduling.service.ScheduledTaskRegistry;
 import cn.heartisland.common.web.error.GlobalExceptionHandler;
 import cn.heartisland.common.security.auth.AuthenticatedUser;
 import cn.heartisland.messaging.service.MessagingService;
+import cn.heartisland.messaging.service.AnonymousChatCleanupTask;
+import cn.heartisland.messaging.service.AnonymousMessagingService;
+import cn.heartisland.common.web.error.BusinessException;
 import cn.heartisland.user.service.UserAccountService;
 import com.baomidou.mybatisplus.core.incrementer.DefaultIdentifierGenerator;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -51,8 +55,10 @@ import java.net.http.HttpResponse;
 import java.sql.DatabaseMetaData;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Application-level assembly evidence for B-01 + C-02R + C-03 + C-04 + C-05. The test boots a
@@ -130,6 +136,9 @@ class HeartIslandApplicationTest {
     private ScheduledTaskExecutor scheduledTaskExecutor;
 
     @Autowired
+    private ScheduledTaskRegistry scheduledTaskRegistry;
+
+    @Autowired
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
@@ -140,6 +149,12 @@ class HeartIslandApplicationTest {
 
     @Autowired
     private MessagingService messagingService;
+
+    @Autowired
+    private AnonymousMessagingService anonymousMessagingService;
+
+    @Autowired
+    private AnonymousChatCleanupTask anonymousChatCleanupTask;
 
     @Test
     void healthEndpointReportsApplicationUp() {
@@ -245,9 +260,10 @@ class HeartIslandApplicationTest {
 
     @Test
     void commonSchedulingBeansAreWired() {
-        // Plan §5.10.3: key Bean existence at the assembly level. Concrete business tasks are
-        // registered later, but the common executor and scheduled_task_run migration must be present.
+        // Plan §5.10.3: the common executor and business cleanup task must be discoverable
+        // through the same registry used by the scheduled runner.
         assertThat(scheduledTaskExecutor).isNotNull();
+        assertThat(scheduledTaskRegistry.taskIds()).contains("anonymous-chat.cleanup");
     }
 
     @Test
@@ -268,7 +284,8 @@ class HeartIslandApplicationTest {
                 "20260723120000",
                 "20260723130000",
                 "20260723140000",
-                "20260723150000"
+                "20260723150000",
+                "20260723160000"
         );
 
         var outboxColumns = jdbcTemplate.queryForList(
@@ -314,6 +331,15 @@ class HeartIslandApplicationTest {
         assertThat(messagingTables).containsExactlyInAnyOrder(
                 "direct_message_request", "direct_conversation", "direct_conversation_participant",
                 "direct_message", "user_block", "message_report"
+        );
+
+        var anonymousTables = jdbcTemplate.queryForList(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() " +
+                        "AND table_name IN ('anonymous_chat_request', 'anonymous_conversation', 'anonymous_participant', 'anonymous_message')",
+                String.class
+        );
+        assertThat(anonymousTables).containsExactlyInAnyOrder(
+                "anonymous_chat_request", "anonymous_conversation", "anonymous_participant", "anonymous_message"
         );
     }
 
@@ -376,6 +402,74 @@ class HeartIslandApplicationTest {
         assertThat(duplicateReport.statusCode()).isEqualTo(204);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM message_report WHERE message_id = ? AND reporter_id = ?", Integer.class,
                 Long.parseLong(sent.id()), bobId)).isEqualTo(1);
+    }
+
+    @Test
+    void anonymousMessagingEncryptsIdentityAndBodyAndPurgesAfterRetention() throws Exception {
+        String suffix = Long.toString(System.nanoTime());
+        String authorEmail = "anonymous-author-" + suffix + "@example.test";
+        String senderEmail = "anonymous-sender-" + suffix + "@example.test";
+        String outsiderEmail = "anonymous-outsider-" + suffix + "@example.test";
+        String password = "AnonymousPass123!";
+        long authorId = registerAndGetId(authorEmail, password, "Author");
+        long senderId = registerAndGetId(senderEmail, password, "Sender");
+        registerAndGetId(outsiderEmail, password, "Outsider");
+        String authorToken = accessToken(login(authorEmail, password));
+        String senderToken = accessToken(login(senderEmail, password));
+        String outsiderToken = accessToken(login(outsiderEmail, password));
+
+        HttpResponse<String> post = apiRequest("POST", "/posts",
+                objectMapper.writeValueAsString(Map.of("content", "a post for an anonymous hello", "anonymous", false)), authorToken, null, null);
+        assertThat(post.statusCode()).withFailMessage(post.body()).isEqualTo(200);
+        long postId = body(post).at("/data/id").asLong();
+
+        HttpResponse<String> greeting = apiRequest("POST", "/anonymous-greetings",
+                objectMapper.writeValueAsString(Map.of("sourceRefId", postId, "greeting", "you are not alone")), senderToken, null, null);
+        assertThat(greeting.statusCode()).withFailMessage(greeting.body()).isEqualTo(200);
+        long greetingId = body(greeting).at("/data/id").asLong();
+        assertThat(body(greeting).at("/data/incoming").asBoolean()).isFalse();
+        HttpResponse<String> duplicateGreeting = apiRequest("POST", "/anonymous-greetings",
+                objectMapper.writeValueAsString(Map.of("sourceRefId", postId, "greeting", "retry")), senderToken, null, null);
+        assertThat(body(duplicateGreeting).at("/data/id").asLong()).isEqualTo(greetingId);
+        assertThat(jdbcTemplate.queryForObject("SELECT sender_ciphertext = greeting_ciphertext FROM anonymous_chat_request WHERE id = ?", Boolean.class, greetingId)).isFalse();
+
+        HttpResponse<String> incoming = apiRequest("GET", "/anonymous-greetings?status=PENDING", null, authorToken, null, null);
+        assertThat(incoming.statusCode()).isEqualTo(200);
+        assertThat(body(incoming).at("/data/0/incoming").asBoolean()).isTrue();
+        assertThat(body(incoming).at("/data/0/greeting").asText()).isEqualTo("you are not alone");
+
+        HttpResponse<String> accepted = apiRequest("POST", "/anonymous-greetings/" + greetingId + "/accept", null, authorToken, null, null);
+        assertThat(accepted.statusCode()).withFailMessage(accepted.body()).isEqualTo(200);
+        long conversationId = body(accepted).at("/data/id").asLong();
+        assertThat(body(accepted).at("/data/ownAlias").asText()).doesNotContain(Long.toString(authorId));
+        assertThat(body(accepted).at("/data/otherAlias").asText()).doesNotContain(Long.toString(senderId));
+
+        AnonymousMessagingService.MessageView sent = anonymousMessagingService.send(conversationId,
+                new AuthenticatedUser(senderId, Set.of("USER"), 1L), "00000000-0000-0000-0000-000000000002", "hidden body");
+        AnonymousMessagingService.MessageView retried = anonymousMessagingService.send(conversationId,
+                new AuthenticatedUser(senderId, Set.of("USER"), 1L), sent.clientMessageId(), "tampered retry");
+        assertThat(retried.id()).isEqualTo(sent.id());
+        assertThat(retried.body()).isEqualTo("hidden body");
+        assertThat(jdbcTemplate.queryForObject("SELECT ciphertext IS NOT NULL FROM anonymous_message WHERE id = ?", Boolean.class, Long.parseLong(sent.id()))).isTrue();
+
+        HttpResponse<String> history = apiRequest("GET", "/anonymous-conversations/" + conversationId + "/messages", null, authorToken, null, null);
+        assertThat(history.statusCode()).isEqualTo(200);
+        assertThat(body(history).at("/data/0/body").asText()).isEqualTo("hidden body");
+        HttpResponse<String> outsiderHistory = apiRequest("GET", "/anonymous-conversations/" + conversationId + "/messages", null, outsiderToken, null, null);
+        assertThat(outsiderHistory.statusCode()).isEqualTo(403);
+
+        HttpResponse<String> exit = apiRequest("POST", "/anonymous-conversations/" + conversationId + "/exit", null, authorToken, null, null);
+        assertThat(exit.statusCode()).isEqualTo(204);
+        assertThatThrownBy(() -> anonymousMessagingService.send(conversationId,
+                new AuthenticatedUser(senderId, Set.of("USER"), 1L), UUID.randomUUID().toString(), "after exit"))
+                .isInstanceOf(BusinessException.class);
+
+        jdbcTemplate.update("UPDATE anonymous_chat_request SET purge_after = UTC_TIMESTAMP(6) - INTERVAL 31 DAY WHERE id = ?", greetingId);
+        jdbcTemplate.update("UPDATE anonymous_conversation SET purge_after = UTC_TIMESTAMP(6) - INTERVAL 31 DAY WHERE id = ?", conversationId);
+        anonymousChatCleanupTask.cleanup(java.time.Instant.now(), null, 100);
+        assertThat(jdbcTemplate.queryForObject("SELECT ciphertext IS NULL FROM anonymous_message WHERE id = ?", Boolean.class, Long.parseLong(sent.id()))).isTrue();
+        assertThat(jdbcTemplate.queryForObject("SELECT wrapped_data_key IS NULL FROM anonymous_conversation WHERE id = ?", Boolean.class, conversationId)).isTrue();
+        assertThat(jdbcTemplate.queryForObject("SELECT user_lookup_token IS NULL FROM anonymous_participant WHERE conversation_id = ? LIMIT 1", Boolean.class, conversationId)).isTrue();
     }
 
     @Test

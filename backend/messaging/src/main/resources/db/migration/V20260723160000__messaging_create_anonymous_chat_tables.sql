@@ -1,0 +1,81 @@
+CREATE TABLE anonymous_chat_request (
+    id BIGINT NOT NULL,
+    source_ref_id BIGINT NOT NULL,
+    sender_lookup_token BINARY(32) NULL,
+    sender_ciphertext VARBINARY(2048) NULL,
+    sender_nonce BINARY(12) NULL,
+    recipient_lookup_token BINARY(32) NULL,
+    recipient_ciphertext VARBINARY(2048) NULL,
+    recipient_nonce BINARY(12) NULL,
+    greeting_ciphertext VARBINARY(8192) NULL,
+    greeting_nonce BINARY(12) NULL,
+    key_version VARCHAR(40) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+    responded_at TIMESTAMP(6) NULL,
+    purge_after TIMESTAMP(6) NULL,
+    purged_at TIMESTAMP(6) NULL,
+    created_at TIMESTAMP(6) NOT NULL,
+    updated_at TIMESTAMP(6) NOT NULL,
+    created_trace_id CHAR(32) NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT chk_anonymous_request_status CHECK (status IN ('PENDING','ACCEPTED','REJECTED','EXPIRED')),
+    UNIQUE KEY uk_anonymous_request_source_sender_status (source_ref_id, sender_lookup_token, status),
+    INDEX idx_anonymous_request_recipient (recipient_lookup_token, status, created_at),
+    INDEX idx_anonymous_request_sender (sender_lookup_token, status, created_at),
+    INDEX idx_anonymous_request_cleanup (purge_after, purged_at, id)
+) ENGINE=InnoDB;
+
+CREATE TABLE anonymous_conversation (
+    id BIGINT NOT NULL,
+    request_id BIGINT NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    wrapped_data_key LONGBLOB NULL,
+    key_version VARCHAR(40) NOT NULL,
+    started_at TIMESTAMP(6) NOT NULL,
+    ended_at TIMESTAMP(6) NULL,
+    purge_after TIMESTAMP(6) NULL,
+    purged_at TIMESTAMP(6) NULL,
+    created_at TIMESTAMP(6) NOT NULL,
+    updated_at TIMESTAMP(6) NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_anonymous_conversation_request (request_id),
+    CONSTRAINT fk_anonymous_conversation_request FOREIGN KEY (request_id) REFERENCES anonymous_chat_request (id),
+    CONSTRAINT chk_anonymous_conversation_status CHECK (status IN ('ACTIVE','ENDED')),
+    INDEX idx_anonymous_conversation_cleanup (purge_after, purged_at, id)
+) ENGINE=InnoDB;
+
+CREATE TABLE anonymous_participant (
+    id BIGINT NOT NULL,
+    conversation_id BIGINT NOT NULL,
+    user_lookup_token BINARY(32) NULL,
+    identity_ciphertext VARBINARY(2048) NULL,
+    nonce BINARY(12) NULL,
+    key_version VARCHAR(40) NOT NULL,
+    alias VARCHAR(80) NOT NULL,
+    last_read_seq BIGINT NOT NULL DEFAULT 0,
+    left_at TIMESTAMP(6) NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT fk_anonymous_participant_conversation FOREIGN KEY (conversation_id) REFERENCES anonymous_conversation (id),
+    UNIQUE KEY uk_anonymous_participant_lookup (conversation_id, user_lookup_token),
+    UNIQUE KEY uk_anonymous_participant_alias (conversation_id, alias),
+    INDEX idx_anonymous_participant_conversation (conversation_id, left_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE anonymous_message (
+    id BIGINT NOT NULL,
+    conversation_id BIGINT NOT NULL,
+    sender_participant_id BIGINT NOT NULL,
+    client_message_id CHAR(36) NOT NULL,
+    seq BIGINT NOT NULL,
+    ciphertext LONGBLOB NULL,
+    nonce BINARY(12) NULL,
+    sent_at TIMESTAMP(6) NOT NULL,
+    purged_at TIMESTAMP(6) NULL,
+    created_trace_id CHAR(32) NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT fk_anonymous_message_conversation FOREIGN KEY (conversation_id) REFERENCES anonymous_conversation (id),
+    CONSTRAINT fk_anonymous_message_participant FOREIGN KEY (sender_participant_id) REFERENCES anonymous_participant (id),
+    UNIQUE KEY uk_anonymous_message_client (conversation_id, sender_participant_id, client_message_id),
+    UNIQUE KEY uk_anonymous_message_seq (conversation_id, seq),
+    INDEX idx_anonymous_message_history (conversation_id, seq DESC)
+) ENGINE=InnoDB;

@@ -8,7 +8,7 @@
 | 文档类型 | 后端、通用模块、网关模块开发计划 |
 | 文档版本 | v3.0-development |
 | 创建日期 | 2026-07-21 |
-| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A、C-05、C-06、I-02A、C-07、C-08、C-09、C-10、I-01B、U-01、U-02、M-01、M-02、M-03、R-01、I-02B 已完成；下一单元为 R-02 |
+| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A、C-05、C-06、I-02A、C-07、C-08、C-09、C-10、I-01B、U-01、U-02、M-01、M-02、M-03、R-01、I-02B、R-02 已完成；下一单元为 S-01 |
 | 关联文档 | `docs/PRD.md`、`docs/design.md`、`docs/apidesign.md`、`docs/database.md` |
 
 ## 2. 计划目标
@@ -171,7 +171,7 @@ docs/
 | M-03 | `moderation` | 已完成 | M-02 | 匿名关联、解锁申请、超管审批、一次性查看 | 管理员申请绑定危机事件、超管二次认证批准、10 分钟一次性授权、成功/失败/重复查看全量记录通过；真实 MySQL/HTTP 应用测试 14 个通过 |
 | R-01 | `messaging` | 已完成 | M-03 | 私信请求、会话、消息、已读、屏蔽和举报 | 请求门禁关闭；接受前限发；非参与者无法访问或订阅；REST/真实 MySQL 验收通过，实时通道接入归 I-02B |
 | I-02B | `gateway` | 已完成 | R-01 | WebSocket 代理、Origin 白名单、握手限流和长连接配置 | `/api/ws` → `/ws` Upgrade 代理、Origin 拒绝、10 次/分钟 IP 握手限流、关闭缓冲和 1 小时长连接超时已通过容器验收；STOMP CONNECT/SEND/SUBSCRIBE 业务鉴权归消息模块 |
-| R-02 | `messaging` | 进行中 | I-02B | 匿名问候、别名、加密消息、退出和到期清理 | 身份不外露，消息幂等，30 天清理任务幂等 |
+| R-02 | `messaging` | 已完成 | I-02B | 匿名问候、别名、加密消息、退出和到期清理 | 身份不外露，消息幂等，30 天清理任务幂等；真实 MySQL/Redis 应用测试 16 个、打包迁移测试 1 个通过 |
 | S-01 | `counseling` | 待开始 | R-02 | 咨询师认证、补材料、主页、排班、单日调整和时间槽 | 重审规则、材料权限、60 天生成和调整幂等通过 |
 | S-02 | `counseling` | 待开始 | S-01 | 预约提交、接受、拒绝、取消和并发控制 | 真实 MySQL 行锁下同槽仅一个成功，24 小时规则通过 |
 | S-03 | `counseling` | 待开始 | S-02 | 咨询会话、加密消息、记录、结束、评价和回复 | 仅双方访问，一次评价/回复，管理员无正文接口 |
@@ -202,6 +202,7 @@ docs/
 
 | R-01 | `messaging` | 已完成 | M-03 | `MessagingService`、`MessagingConfiguration`、私信请求/会话/参与者/消息/屏蔽/举报迁移、REST 请求与历史接口 | 应用级真实 MySQL/HTTP 测试 15 个通过：接受前无会话、接受后建会话、非参与者 403、消息序号与 `clientMessageId` 幂等、已读水位、屏蔽门禁、举报幂等；消息正文写入边界保留给后续 STOMP/I-02B |
 | I-02B | `gateway` | 已完成 | R-01 | Nginx `/api/ws` WebSocket 入口、上游 `/ws` 转发、Origin map、握手限流、Upgrade/Connection 透传、缓冲关闭和长连接超时 | Docker Nginx `nginx -t` 通过；缺失/非法 Origin 返回 403；合法 Origin 到达 stub `/ws`；同 IP 第 3 次握手返回 429；真实 backend 接入后由后端返回 101 和执行 STOMP 鉴权 |
+| R-02 | `messaging` | 已完成 | I-02B | `AnonymousMessagingService`、匿名问候/会话/参与者/消息迁移、随机会话别名、HMAC 查询令牌、AES-GCM 身份和消息密文、退出/屏蔽联动、`AnonymousChatCleanupTask` | `HeartIslandApplicationTest` 16 个真实 MySQL/Redis 用例通过：问候幂等、接受前无会话、参与者隔离、身份/正文密文、消息客户端幂等、退出后拒发、30 天清理和任务注册；`HeartIslandPackagingIT` 验证可执行 JAR 内匿名迁移资源；JDK 21 应用 `verify` 通过 | 本轮提交 | 无 |
 
 ### 5.6 PRD 后端覆盖矩阵
 
@@ -578,7 +579,7 @@ Optional 和 Not Included 不得混入第一版：不接入 DeepSeek、支付、
 验收：
 
 - 同一任务并发触发时只有一个实例执行；Redis 暂时不可用时最多退化为本 JVM 互斥，业务正确性仍要求唯一键、条件更新和幂等删除兜底。
-- 通用清理框架已覆盖 UTC cutoff、稳定游标和批量上限；匿名消息清理边界时间、批量处理和失败重试在 R-02 注册具体表操作后补业务集成测试。
+- 通用清理框架已覆盖 UTC cutoff、稳定游标和批量上限；R-02 已注册匿名会话清理任务并通过真实 MySQL 清理边界、幂等密文删除和调度注册测试。
 - 排班 60 天滚动生成、单日特殊调整优先和匿名消息 30 天清理由 S-01/R-02 实现；C-09 不提前写业务规则。
 
 ### 6.11 限流基线
