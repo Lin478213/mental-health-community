@@ -8,7 +8,7 @@
 | 文档类型 | 后端、通用模块、网关模块开发计划 |
 | 文档版本 | v2.3-development |
 | 创建日期 | 2026-07-21 |
-| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A、C-05、C-06、I-02A、C-07、C-08、C-09、C-10 已完成；下一单元为 I-01B |
+| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A、C-05、C-06、I-02A、C-07、C-08、C-09、C-10、I-01B 已完成；下一单元为 U-01 |
 | 关联文档 | `docs/PRD.md`、`docs/design.md`、`docs/apidesign.md`、`docs/database.md` |
 
 ## 2. 计划目标
@@ -163,7 +163,7 @@ docs/
 | C-08 | `common-file` | 已完成 | C-07 | 上传校验、本地存储、受控下载、加密材料 | common-file 10 个测试通过：文件策略校验（扩展名/MIME/文件头/大小/数量）、路径穿越拒绝、本地相对 key 写读移动删除、`stored_file` MySQL 迁移和索引、TraceId 写入、临时上传→激活→owner-only 读取、非 owner 拒绝、资质材料 packed envelope 加密落盘且可解密；heart-island-app 加 `commonFileBeansAreWiredAndFunctional` 装配断言；JDK 21 `mvn clean verify` 全仓通过；本轮提交 |
 | C-09 | `common-scheduling` | 已完成 | C-08 | 任务锁、重试、Outbox 分发、清理框架和任务 Trace | common-scheduling 7 个测试覆盖锁跳过、重试失败记录、锁释放、UTC cutoff/稳定游标/批量上限、Outbox 分发成功/失败、已发布 Outbox 清理；common-persistence 增加 claim SQL 括号回归测试，防止误领 `FAILED next_attempt_at NULL`；JDK 21 模块链 `mvn -pl backend/common/common-scheduling -am test` 通过；本轮提交 |
 | C-10 | `heart-island-app` | 已完成 | C-09 | 装配全部 common 模块、AutoConfiguration、应用级空库迁移测试 | app 依赖接入全部已完成 common 模块；`HeartIslandApplicationTest` 覆盖关键 Bean、空库 Flyway 版本与关键表结构；新增 `HeartIslandPackagingIT` 校验 repackaged JAR 的 `BOOT-INF/lib` 与 nested AutoConfiguration/Flyway 资源；JDK 21 `mvn -pl backend/heart-island-app -am verify` 通过；本轮提交 |
-| I-01B | `docker` | 待开始 | C-10 | 独立迁移账号、受限运行账号、Secret、一次性迁移容器 | 应用账号不能改迁移历史或审计日志，Secret 不进镜像和日志 |
+| I-01B | `docker` | 已完成 | C-10 | 独立迁移账号、受限运行账号、Secret、一次性迁移容器 | Compose 配置通过；真实 `db-migrate` 容器验证 5 个迁移并执行授权回调；app 账号可读审计、不能读迁移历史且不能更新或删除审计日志 |
 | U-01 | `user` | 待开始 | I-01B | 注册、登录、刷新、退出、资料、改密、临时密码、超级管理员引导 | BCrypt、刷新轮换、一次性临时密码、会话撤销和引导关闭通过 |
 | U-02 | `user` | 待开始 | U-01 | 志愿者申请、审核、组合角色授予与撤销 | 审核前角色不生效，重复审核幂等，组合角色不覆盖已有角色 |
 | M-01 | `community` | 待开始 | U-02 | 帖子、匿名入口、图片、话题、一级评论、互动和关注 | 规范化话题、不可编辑、软删除、所有权和唯一关系约束通过 |
@@ -187,6 +187,7 @@ docs/
 
 | 单元 | 已交付内容 | 验证 | 提交 | 剩余项 |
 |---|---|---|---|---|
+| I-01B | `docker-compose.yml` 的 Compose Secret、`mysql` 首启账号脚本、`db-migrate` 一次性 Flyway 容器与 `afterMigrate` 权限回调；`.env.example` 和运行文档 | `docker compose config` 与 migrate profile 均通过；真实 Flyway 11.20.3 容器验证 5 个迁移并执行回调；app 账号仅有业务表最小权限，`flyway_schema_history` 查询、`audit_log` 更新和删除均返回权限拒绝 | 本轮提交 | 审计日志保留期及到期处置审批仍需法律和运营确认 |
 | B-01 | Java 21 多模块父工程、Wrapper、应用启动、配置校验、健康检查 | 3 个测试；真实 `/api/actuator/health` 返回 `UP` | `5738de5` | 无 |
 | C-01 | 统一响应、公共错误码、分页排序、TraceId、TraceContextView | 6 个单测；依赖树无 Spring Web | `7fc78c1` | 无；C-04 已完成 HTTP 与 OpenAPI 接入 |
 | C-02 | 审计基类、Trace 自动填充、逻辑删除、乐观锁、状态冲突断言、Outbox 基础迁移 | 4 个测试；MySQL 8.4 提交/回滚验证 | `2ea6587` | 由 C-02R 完成事件版本/发生时间/恢复字段扩展；账号权限在 I-01B 验证 |

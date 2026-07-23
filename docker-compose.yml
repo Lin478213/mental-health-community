@@ -1,8 +1,9 @@
-# 心岛本地开发基础设施编排（I-01A + I-02A 范围）
+# 心岛本地开发基础设施编排（I-01A + I-01B + I-02A 范围）
 # I-01A 编排 MySQL、Redis 与存储卷；
+# I-01B 增加独立迁移账号、受限运行账号、Docker Secret 与一次性 Flyway 容器；
 # I-02A 新增 nginx 网关 + backend-stub 用于验证 HTTP/API 代理、粗限流、Trace 透传、安全头（plan §5.4 I-02A 验收点）。
-# 后端真实镜像与构建归 C-10 / Q-01；迁移账号 / 受限运行账号 / Secret 归 I-01B；WebSocket 转发归 I-02B。
-# 启动后 docker compose ps 应显示 mysql、redis 两个服务都 healthy，nginx 健康。
+# 后端真实镜像与构建归 C-10 / Q-01；WebSocket 转发归 I-02B。
+# 启动后 docker compose ps 应显示 mysql、redis 两个服务都 healthy，nginx 健康；执行一次性 db-migrate 完成迁移与运行账号授权。
 
 name: heart-island-dev
 
@@ -14,11 +15,12 @@ services:
     restart: unless-stopped
     environment:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-heart_island}
-      MYSQL_USER: ${MYSQL_USER:-heart_island_app}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-heart_island_app_dev_pw}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-heart_island_root_dev_pw}
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+      MYSQL_MIGRATION_USER: ${MYSQL_MIGRATION_USER:-heart_island_migration}
+      MYSQL_MIGRATION_PASSWORD_FILE: /run/secrets/mysql_migration_password
+      MYSQL_APP_USER: ${MYSQL_APP_USER:-heart_island_app}
+      MYSQL_APP_PASSWORD_FILE: /run/secrets/mysql_app_password
       TZ: UTC
-    # 应用级账号 heart_island_app 仅 dev 拥有全部权限，I-01B 会通过独立迁移容器调成受限权限。
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_0900_ai_ci
@@ -35,14 +37,54 @@ services:
       - mysql-data:/var/lib/mysql
       - ./docker/mysql/conf.d:/etc/mysql/conf.d:ro
       - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    secrets:
+      - mysql_root_password
+      - mysql_migration_password
+      - mysql_app_password
     healthcheck:
       test:
         - "CMD-SHELL"
-        - "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"
+        - "mysqladmin ping -h 127.0.0.1 -u root -p\"$$(cat /run/secrets/mysql_root_password)\" --silent"
       interval: 10s
       timeout: 5s
       retries: 12
       start_period: 30s
+    networks:
+      - heart-island-net
+
+  db-migrate:
+    # Docker Hub may be unavailable on local networks; the default mirror is
+    # pinned to the same official Flyway image and can be overridden in .env.
+    image: ${FLYWAY_IMAGE:-m.daocloud.io/docker.io/flyway/flyway:11.20.3}
+    container_name: heart-island-db-migrate
+    profiles:
+      - migrate
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      FLYWAY_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-heart_island}?useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=utf8&connectionTimeZone=UTC
+      FLYWAY_USER: ${MYSQL_MIGRATION_USER:-heart_island_migration}
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql/common-persistence,filesystem:/flyway/sql/common-log,filesystem:/flyway/sql/common-file,filesystem:/flyway/sql/common-scheduling,filesystem:/flyway/callbacks
+      FLYWAY_SQL_MIGRATION_PREFIX: V
+      FLYWAY_CONNECT_RETRIES: 30
+      FLYWAY_DEFAULT_SCHEMA: ${MYSQL_DATABASE:-heart_island}
+      FLYWAY_PLACEHOLDERS_APP_USER: ${MYSQL_APP_USER:-heart_island_app}
+      FLYWAY_PLACEHOLDERS_APP_DATABASE: ${MYSQL_DATABASE:-heart_island}
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        export FLYWAY_PASSWORD="$$(cat /run/secrets/mysql_migration_password)"
+        exec flyway migrate
+    volumes:
+      - ./backend/common/common-persistence/src/main/resources/db/migration:/flyway/sql/common-persistence:ro
+      - ./backend/common/common-log/src/main/resources/db/migration:/flyway/sql/common-log:ro
+      - ./backend/common/common-file/src/main/resources/db/migration:/flyway/sql/common-file:ro
+      - ./backend/common/common-scheduling/src/main/resources/db/migration:/flyway/sql/common-scheduling:ro
+      - ./docker/mysql/flyway/callbacks:/flyway/callbacks:ro
+    secrets:
+      - mysql_migration_password
     networks:
       - heart-island-net
 
@@ -118,6 +160,14 @@ volumes:
     name: heart-island-dev-mysql-data
   redis-data:
     name: heart-island-dev-redis-data
+
+secrets:
+  mysql_root_password:
+    environment: MYSQL_ROOT_PASSWORD
+  mysql_migration_password:
+    environment: MYSQL_MIGRATION_PASSWORD
+  mysql_app_password:
+    environment: MYSQL_APP_PASSWORD
 
 networks:
   heart-island-net:

@@ -20,3 +20,16 @@ $env:DOCKER_API_VERSION='1.44'
 The readiness endpoint is `http://localhost:8080/api/actuator/health/readiness` and the aggregate health endpoint is `http://localhost:8080/api/actuator/health`.
 
 Copy values from `.env.example` into the process environment. Do not commit `.env` or real secrets.
+
+For local Docker-backed infrastructure after I-01B:
+
+```powershell
+docker compose up -d mysql redis nginx
+docker compose --profile migrate up --abort-on-container-exit db-migrate
+
+$env:SPRING_DATASOURCE_URL='jdbc:mysql://localhost:3306/heart_island?useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=utf8&connectionTimeZone=UTC'
+$env:SPRING_DATASOURCE_USERNAME='heart_island_app'
+$env:SPRING_DATASOURCE_PASSWORD='heart_island_app_dev_pw'
+$env:SPRING_FLYWAY_ENABLED='false'
+.\mvnw.cmd -pl backend/heart-island-app spring-boot:run
+```

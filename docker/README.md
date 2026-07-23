@@ -1,12 +1,12 @@
-# 心岛本地开发基础设施（I-01A）
+# 心岛本地开发基础设施（I-01A + I-01B）
 
 本目录与仓库根的 `docker-compose.yml` 共同定义心岛第一版本地开发基础设施。
-I-01A 范围：开发用 MySQL、Redis、存储卷和健康检查。**不**包含 Web 后端容器、Nginx 网关、迁移/运行账号分离（见下表）。
+I-01A 范围提供开发用 MySQL、Redis、存储卷和健康检查；I-01B 在此基础上补齐独立迁移账号、受限运行账号、Compose Secret 与一次性 Flyway 容器。**不**包含 Web 后端容器。
 
 | 能力 | 归属单元 | 说明 |
 |---|---|---|
 | MySQL / Redis / 存储卷 / 健康检查 | I-01A（本轮） | `docker-compose.yml` 与 `docker/mysql`、`docker/redis` |
-| 独立迁移账号 / 受限运行账号 / Secret / 一次性迁移容器 | I-01B | 将在 `docker/mysql/init/` 增加 SQL，并新增一次性迁移 service |
+| 独立迁移账号 / 受限运行账号 / Secret / 一次性迁移容器 | I-01B（本轮） | `docker/mysql/init/*.sh` 首启建账号，`db-migrate` 一次性容器执行 Flyway 与权限回调 |
 | Nginx 网关（HTTP/WebSocket 代理、安全头、握手限流） | I-02A / I-02B | 将在仓库根新增 `gateway/` 目录 |
 | 后端镜像构建与编排 | C-10 / Q-01 | 此处仅起基础设施，后端先以本地 `mvnw` 运行 |
 
@@ -14,22 +14,34 @@ I-01A 范围：开发用 MySQL、Redis、存储卷和健康检查。**不**包�
 
 - `mysql:8.4.5`，与 `backend/**/MySQLContainer("mysql:8.4.5")` 完全一致，避免环境间事务/时区行为漂移。
 - `redis:7-alpine`：当前 .env 默认值。第一版唯一可访问的 Redis 镜像来自本地镜像加速，仅选择稳定 v7 系列。C-05 `common-redis` 引入 Testcontainers Redis 时，须以具体小版本（如 `7.4.x`）作为该单元 Testcontainers 与 Compose 的统一基线，并在本文件记录 ADR；期间不得自行替换为不同大版本。
+- `m.daocloud.io/docker.io/flyway/flyway:11.20.3`：Docker Hub 不可达时使用的同版本 Flyway 镜像代理。通过 `.env` 中的 `FLYWAY_IMAGE` 覆盖为团队批准的镜像地址。
 
 ## 启动
 
 ```powershell
 cp .env.example .env       # 填入或保留默认；.env 不得提交
-docker compose up -d
-docker compose ps           # mysql 与 redis 两服务均应为 healthy
+docker compose up -d mysql redis nginx
+docker compose ps           # mysql、redis healthy，nginx healthy
+docker compose --profile migrate up --abort-on-container-exit db-migrate
 ```
 
-## 验收点（I-01A）
+I-01A 已存在的数据卷不会重新执行 MySQL 首启账号脚本。升级到 I-01B 的本地环境应先导出需要保留的数据，再执行 `docker compose down -v` 后按以上顺序从空卷启动；该命令会删除本地 MySQL 和 Redis 数据卷。
+
+## 验收点（I-01A + I-01B）
 
 1. `docker compose config` 解析正确，无未定义变量。
 2. 空卷启动：`docker compose down -v && docker compose up -d` 后两个服务均在 `start_period` 内进入 `healthy`。
 3. Testcontainers 与 Compose 版本一致：MySQL 镜像与 `MySQLContainer("mysql:8.4.5")` 一致。
 4. 数据持久化：写入测试数据后 `docker compose restart mysql`，验证数据库仍在；`docker compose down -v` 才彻底清理。
+5. `db-migrate` 只持有 migration 账号密码；运行账号密码仅经 Secret 注入，未写入镜像、仓库文件或 Compose 日志。
+6. `heart_island_app` 账号无 `flyway_schema_history` 权限，且对 `audit_log` 仅有 `SELECT` / `INSERT`。
 
 ## 凭据来源
 
-`.env` 是唯一凭据来源。Compose 通过 `${VAR:-default}` 注入；Redis 密码通过命令行参数注入容器，配置文件不含明文。I-01B 会进一步改为 Docker Secret 与一次性迁移容器。
+`.env` 是唯一凭据来源。MySQL root / migration / app 三个密码通过 Compose top-level `secrets` 从环境变量映射到 `/run/secrets/*`，容器只读取文件，不把密码烘焙进镜像。Redis 仍沿用环境变量驱动的本地开发密码。
+
+## 账号模型
+
+- `root`：仅 MySQL 首次空卷初始化使用，不提供给应用或 Flyway；首启脚本会清空 app 账号权限。
+- `heart_island_migration`：供 `db-migrate` 一次性容器使用，负责执行 Flyway 迁移和表级授权回调。
+- `heart_island_app`：供后端运行时使用，只持有业务表所需权限；`audit_log` 禁止 `UPDATE/DELETE`，`flyway_schema_history` 无任何权限。
