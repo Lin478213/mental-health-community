@@ -143,7 +143,7 @@ services:
       SPRING_DATA_REDIS_PORT: 6379
       SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-heart_island_redis_dev_pw}
       STORAGE_ROOT: ${STORAGE_ROOT:-/var/lib/heart-island/storage}
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5173}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8080,http://localhost:8088,http://localhost:5173}
       HEART_ISLAND_SECURITY_JWT_SECRET: ${HEART_ISLAND_SECURITY_JWT_SECRET:-heart-island-dev-jwt-secret-do-not-use-in-production-32B}
       HEART_ISLAND_CRYPTO_CURRENT_KEY_VERSION: ${HEART_ISLAND_CRYPTO_CURRENT_KEY_VERSION:-v1}
     secrets:
