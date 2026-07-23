@@ -828,4 +828,4 @@ Redis 不可用时，单体应用切换到有容量上限和过期时间的本�
 | 2026-07-22 | v2.3-development | C-09/C-10 收尾：新增 `common-scheduling` 模块（任务注册/互斥锁/重试/`scheduled_task_run`/Outbox 分发与已发布清理任务/cleanup 游标框架）、修复 Outbox claim SQL 优先级并补回归测试、稳定 `LocalMutexLockTest` TTL；heart-island-app 增加 `HeartIslandPackagingIT` 校验 repackaged JAR 的 `BOOT-INF/lib` 与 nested AutoConfiguration/Flyway 资源，补空库关键表结构断言；JDK 21 `mvn clean verify` 全仓通过 | 本轮提交 |
 | 2026-07-23 | v2.4-development | U-01 完成：注册/登录/资料/改密、Refresh Cookie 轮换和重用撤销、token version、临时密码原子重置/过期拒绝/强制改密门禁、管理员重置审计、超级管理员 Secret 引导幂等；user 迁移接入 Compose `db-migrate`，应用级真实 MySQL/HTTP 契约测试覆盖认证生命周期；JDK 21 user 模块链与 heart-island-app 13 个测试通过 | `96b069e` |
 | 2026-07-23 | v2.5-development | U-02 完成：志愿者申请迁移与状态机、本人提交/补充、管理员审核、审核通过原子追加组合角色、幂等与终态冲突、审核审计；真实 MySQL/HTTP 应用测试扩展至 14 个通过 | 待提交 |
-| 2026-07-23 | v2.6-development | M-01 完成：社区帖子、匿名身份加密关联、图片上传与本人绑定、规范化话题、情绪标签、一级评论软删除、点赞/收藏/关注幂等关系；空库迁移与真实 MySQL/HTTP 应用测试 13 个通过 | `76cbf93` |
+| 2026-07-23 | v2.6-development | M-01 完成：社区帖子、匿名身份加密关联、图片上传与本人绑定、规范化话题、情绪标签、一级评论软删除、点赞/收藏/关注幂等关系；空库迁移与真实 MySQL/HTTP 应用测试 13 个通过 | `6e34cdf` |
