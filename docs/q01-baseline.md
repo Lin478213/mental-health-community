@@ -1,0 +1,43 @@
+# Q-01 本地性能基线
+
+测量日期：2026-07-23（Asia/Shanghai）  
+入口：`http://localhost:8088`  允许 Origin：`http://localhost:5173`
+
+## 机器
+
+| 项目 | 值 |
+|---|---|
+| 制造商/型号 | Micro-Star International Co., Ltd. / Pulse 15 B13VFK |
+| CPU | 13th Gen Intel(R) Core(TM) i7-13700H |
+| 逻辑处理器 | 20 |
+| 内存 | 15.7 GB |
+| 操作系统 | Windows 11 企业版 10.0.26200 |
+| Java | 21.0.7 (`C:\Users\MSIK\.jdks\ms-21.0.7`) |
+| Compose 项目 | `heart-island-q01` |
+| MySQL / Redis / Gateway | `3308` / `6380` / `8088` |
+
+## 结果
+
+| 指标 | 参数 | 结果 |
+|---|---:|---:|
+| HTTP health P95 | 20 并发请求 | 32.88 ms |
+| HTTP health 最大值 | 20 并发请求 | 33.17 ms |
+| WebSocket 握手 P95 | 3 个额外连接请求 | 8.82 ms |
+| WebSocket 实际额外保持数 | 3 个请求 | 1 个 |
+| STOMP 消息端到端 P95 | 5 条真实普通私信 | 12.87 ms |
+| STOMP 消息端到端最大值 | 5 条真实普通私信 | 12.87 ms |
+
+WebSocket 实测受 Nginx `10 次/分钟/IP` 握手限流影响，实际保持数小于请求数是预期行为，不代表后端连接容量上限。正式连接容量压测必须在隔离环境调整握手限流，并记录调整值。
+
+## 重复执行
+
+```powershell
+.\docker\q01\stomp-smoke.ps1 -GatewayUrl http://localhost:8088
+.\docker\q01\baseline.ps1 -GatewayUrl http://localhost:8088 -HttpRequests 100 -WebSocketConnections 8 -MessageSamples 20
+```
+
+脚本会自动创建临时账号、普通私信会话和消息；结果默认写入 `target/q01-baseline-<timestamp>.json`，不应提交或用于生产容量承诺。
+
+## 解释边界
+
+该基线冻结本地机器和测量方法，供后续比较使用。它不替代生产硬件、真实网络、1 万用户/10 万帖子/100 万消息数据集或正式容量门槛；产品 P95 门槛和 500 长连接目标仍需在性能评审中确认。

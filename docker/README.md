@@ -56,6 +56,17 @@ docker compose cp mysql:/tmp/heart_island.sql data/backups/heart_island.sql
 .\docker\demo\seed.ps1 -GatewayUrl http://localhost:8080
 ```
 
+## Q-01 WebSocket 与性能基线
+
+隔离 Q-01 环境使用 `http://localhost:8088`，先确保 `heart-island-q01` Compose 项目已启动：
+
+```powershell
+.\docker\q01\stomp-smoke.ps1 -GatewayUrl http://localhost:8088
+.\docker\q01\baseline.ps1 -GatewayUrl http://localhost:8088 -HttpRequests 100 -WebSocketConnections 8 -MessageSamples 20
+```
+
+smoke 脚本验证 Origin 拒绝、JWT CONNECT、用户队列订阅和普通私信双端投递。基线脚本记录本机配置、HTTP P95、实际保持的 WebSocket 连接数和 STOMP 消息延迟；网关握手限流为 10 次/分钟，正式容量压测必须使用隔离限流配置并单独记录。
+
 ## 凭据来源
 
 `.env` 是唯一凭据来源。MySQL root / migration / app 三个密码通过 Compose top-level `secrets` 从环境变量映射到 `/run/secrets/*`，容器只读取文件，不把密码烘焙进镜像。Redis 仍沿用环境变量驱动的本地开发密码。

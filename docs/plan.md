@@ -170,14 +170,14 @@ docs/
 | M-02 | `moderation` | 已完成 | M-01 | 规则检测、隔离、举报、审核、禁言、封禁、危机事件 | 规则命中自动隔离/危机事件、举报合并、审核状态机、志愿者权限、禁言时长、封禁 token 撤销和危机备注通过；真实 MySQL/HTTP 应用测试 14 个通过 |
 | M-03 | `moderation` | 已完成 | M-02 | 匿名关联、解锁申请、超管审批、一次性查看 | 管理员申请绑定危机事件、超管二次认证批准、10 分钟一次性授权、成功/失败/重复查看全量记录通过；真实 MySQL/HTTP 应用测试 14 个通过 |
 | R-01 | `messaging` | 已完成 | M-03 | 私信请求、会话、消息、已读、屏蔽和举报 | 请求门禁关闭；接受前限发；非参与者无法访问或订阅；REST/真实 MySQL 验收通过，实时通道接入归 I-02B |
-| I-02B | `gateway` | 已完成 | R-01 | WebSocket 代理、Origin 白名单、握手限流和长连接配置 | `/api/ws` → `/ws` Upgrade 代理、Origin 拒绝、10 次/分钟 IP 握手限流、关闭缓冲和 1 小时长连接超时已通过容器验收；STOMP CONNECT/SEND/SUBSCRIBE 业务鉴权归消息模块 |
+| I-02B | `gateway` | 已完成 | R-01 | WebSocket 代理、Origin 白名单、握手限流和长连接配置 | `/api/ws` → 应用 context-path 内 `/api/ws` Upgrade 代理、Origin 拒绝、10 次/分钟 IP 握手限流、关闭缓冲和 1 小时长连接超时已通过容器验收；STOMP CONNECT/SEND/SUBSCRIBE 业务鉴权归消息模块 |
 | R-02 | `messaging` | 已完成 | I-02B | 匿名问候、别名、加密消息、退出和到期清理 | 身份不外露，消息幂等，30 天清理任务幂等；真实 MySQL/Redis 应用测试 16 个、打包迁移测试 1 个通过 |
 | S-01 | `counseling` | 已完成 | R-02 | 咨询师认证、补材料、主页、排班、单日调整和时间槽 | `HeartIslandApplicationTest` 17 个真实 MySQL/Redis 用例通过：资质加密上传与 owner-only 绑定、认证审核/角色追加、公开主页和槽位、60 天生成幂等、30 分钟粒度与 `CLOSE` 调整；`HeartIslandPackagingIT` 验证 counseling 与 common-file 迁移资源；JDK 21 应用 `verify` 和全仓 `clean verify` 通过；本轮提交 |
 | S-02 | `counseling` | 已完成 | S-01 | 预约提交、接受、拒绝、取消和并发控制 | `HeartIslandApplicationTest` 18 个真实 MySQL/Redis 用例通过：`Idempotency-Key` 重放、接受/拒绝、槽位释放、24 小时取消限制和双客户端并发抢槽仅一个成功；预约迁移和打包资源断言通过；JDK 21 应用 `verify` 和全仓 `clean verify` 通过；本轮提交 |
 | S-03 | `counseling` | 已完成 | S-02 | 咨询会话、加密消息、记录、结束、评价和回复 | `HeartIslandApplicationTest` 19 个真实 MySQL/Redis 用例通过：咨询时间窗口、会话状态、AES-GCM 消息/记录、客户端消息幂等、参与者隔离、一次评价和一次咨询师回复；咨询专用 STOMP 通道已接入；`HeartIslandPackagingIT` 验证咨询迁移资源；JDK 21 应用 `verify` 和全仓 `clean verify` 通过；本轮提交 |
 | N-01 | `notification` | 已完成 | S-03 | 通知列表、分类、未读、实时推送和断线补拉 | `HeartIslandApplicationTest` 20 个真实 MySQL/Redis 用例通过：通知迁移、事件消费幂等、本人列表/未读/已读/目标隔离；`NotificationOutboxPublisher` 接入通用 Outbox 调度并向 `/user/queue/notifications` 推送；`HeartIslandPackagingIT` 验证通知迁移资源；JDK 21 应用 `verify` 和全仓 `clean verify` 通过；本轮提交 |
 | A-01 | `admin` | 已完成 | N-01 | 审核队列、处置、认证审核、管理员管理和审计查询 | 管理员/超管分级、二次认证、会话撤销、审计查询和拒绝失败关闭通过 |
-| Q-01 | 全模块验收 | 进行中 | A-01 | 权限、并发、链路、压测、演示数据、恢复和部署文档 | 真实 Compose、完整迁移、网关闭环、运行账号权限和恢复演练已通过；性能门槛和产品待确认项仍未关闭 |
+| Q-01 | 全模块验收 | 进行中 | A-01 | 权限、并发、链路、压测、演示数据、恢复和部署文档 | 真实 Compose、完整迁移、网关闭环、运行账号权限、恢复演练、STOMP 网关闭环和本地性能基线已通过；产品/运营/合规待确认项仍未关闭，见 `docs/q01-baseline.md` |
 
 同一主模块允许拆成多个更小提交。表中后一单元依赖前一单元时，必须等待前一单元测试和 Git 提交完成后再开始。
 
@@ -848,3 +848,4 @@ Redis 不可用时，单体应用切换到有容量上限和过期时间的本�
 | 2026-07-23 | v3.3-development | A-01 完成：新增 admin 自动配置和管理用例编排，提供仪表盘、用户/申请/举报/审计/解锁查询、举报处置、超管二次认证、管理员创建与一次性临时密码、角色授予/撤销、管理员禁用/启用及会话撤销；补 Method Security 拒绝的稳定 403 映射；应用级 21 个真实 MySQL/Redis 用例和打包测试通过；下一步进入 Q-01 | 待提交 |
 | 2026-07-23 | v3.4-development | Q-01 进行中：新增 Java 21 多阶段应用镜像、非 root 启动和持久文件卷；Compose 接入真实应用、完整业务 Flyway 目录、Nginx 上游和 configtree 加密密钥；修复 Redis 仅监听回环导致容器间连接失败；隔离空卷 Compose、运行账号权限和备份恢复演练通过 | 待提交 |
 | 2026-07-23 | v3.5-development | Q-01 继续：运行账号授权改为静态 59 表白名单并撤销遗留 schema 级授权；隔离 Compose 重新执行回调，演示脚本经真实网关完成注册、登录、发帖、点赞和关注；文档同步已完成模块与迁移批次状态 | `0f9d6f4`、本轮提交 |
+| 2026-07-23 | v3.6-development | 修复真实 WebSocket 闭环：`/api/ws` 正确转发至应用 `/api/ws`，HTTP 握手匿名放行、STOMP CONNECT JWT 鉴权、会话用户持久化、数字用户队列路由和普通消息双端投递通过；新增 `docker/q01/stomp-smoke.ps1`、`docker/q01/baseline.ps1` 和 `docs/q01-baseline.md`。当前基线为 HTTP health P95 32.88 ms、STOMP 消息 P95 12.87 ms；Q-01 仍等待产品/运营/合规决策项 | `2a1220b` |
