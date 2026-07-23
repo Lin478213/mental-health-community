@@ -32,6 +32,7 @@ class HeartIslandPackagingIT {
             assertThat(appJar.getEntry("BOOT-INF/lib/common-file-0.1.0-SNAPSHOT.jar")).isNotNull();
             assertThat(appJar.getEntry("BOOT-INF/lib/common-scheduling-0.1.0-SNAPSHOT.jar")).isNotNull();
             assertThat(appJar.getEntry("BOOT-INF/lib/messaging-0.1.0-SNAPSHOT.jar")).isNotNull();
+            assertThat(appJar.getEntry("BOOT-INF/lib/counseling-0.1.0-SNAPSHOT.jar")).isNotNull();
 
             assertThat(nestedJarEntries(appJar, "BOOT-INF/lib/common-persistence-0.1.0-SNAPSHOT.jar")).contains(
                     "META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports",
@@ -44,7 +45,8 @@ class HeartIslandPackagingIT {
             );
             assertThat(nestedJarEntries(appJar, "BOOT-INF/lib/common-file-0.1.0-SNAPSHOT.jar")).contains(
                     "META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports",
-                    "db/migration/V20260722162000__common_create_stored_file.sql"
+                    "db/migration/V20260722162000__common_create_stored_file.sql",
+                    "db/migration/V20260723171000__common_extend_stored_file_content_aad.sql"
             );
             assertThat(nestedJarEntries(appJar, "BOOT-INF/lib/common-scheduling-0.1.0-SNAPSHOT.jar")).contains(
                     "META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports",
@@ -54,6 +56,10 @@ class HeartIslandPackagingIT {
                     "META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports",
                     "db/migration/V20260723150000__messaging_create_direct_tables.sql",
                     "db/migration/V20260723160000__messaging_create_anonymous_chat_tables.sql"
+            );
+            assertThat(nestedJarEntries(appJar, "BOOT-INF/lib/counseling-0.1.0-SNAPSHOT.jar")).contains(
+                    "META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports",
+                    "db/migration/V20260723170000__counseling_create_application_schedule_tables.sql"
             );
         }
     }

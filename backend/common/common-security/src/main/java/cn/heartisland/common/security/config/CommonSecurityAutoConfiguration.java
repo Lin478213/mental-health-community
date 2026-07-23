@@ -22,12 +22,14 @@ import org.springframework.boot.autoconfigure.security.SecurityProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
-import org.springframework.http.HttpStatus;
+import org.springframework.security.web.util.matcher.RegexRequestMatcher;
 import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 
@@ -161,6 +163,10 @@ public class CommonSecurityAutoConfiguration {
                             "/swagger-ui/**",
                             "/swagger-ui.html"
                     ).permitAll()
+                    // Counselor profiles and available slots are public discovery surfaces;
+                    // applications, profile edits, and schedule management remain protected.
+                    .requestMatchers(HttpMethod.GET, "/counselors", "/counselors/*/slots").permitAll()
+                    .requestMatchers(new RegexRequestMatcher("^/counselors/[0-9]+$", "GET")).permitAll()
                     .anyRequest().access((authentication, context) -> {
                         var current = authentication.get();
                         if (current == null || !current.isAuthenticated()

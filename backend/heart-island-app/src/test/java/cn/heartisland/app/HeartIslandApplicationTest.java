@@ -18,6 +18,7 @@ import cn.heartisland.common.security.bootstrap.BootstrapSuperAdmin;
 import cn.heartisland.common.security.bootstrap.SuperAdminBootstrapProbe;
 import cn.heartisland.common.scheduling.service.ScheduledTaskExecutor;
 import cn.heartisland.common.scheduling.service.ScheduledTaskRegistry;
+import cn.heartisland.counseling.service.CounselingService;
 import cn.heartisland.common.web.error.GlobalExceptionHandler;
 import cn.heartisland.common.security.auth.AuthenticatedUser;
 import cn.heartisland.messaging.service.MessagingService;
@@ -53,7 +54,11 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.sql.DatabaseMetaData;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -155,6 +160,9 @@ class HeartIslandApplicationTest {
 
     @Autowired
     private AnonymousChatCleanupTask anonymousChatCleanupTask;
+
+    @Autowired
+    private CounselingService counselingService;
 
     @Test
     void healthEndpointReportsApplicationUp() {
@@ -263,7 +271,7 @@ class HeartIslandApplicationTest {
         // Plan §5.10.3: the common executor and business cleanup task must be discoverable
         // through the same registry used by the scheduled runner.
         assertThat(scheduledTaskExecutor).isNotNull();
-        assertThat(scheduledTaskRegistry.taskIds()).contains("anonymous-chat.cleanup");
+        assertThat(scheduledTaskRegistry.taskIds()).contains("anonymous-chat.cleanup", "counselor.schedule.generate");
     }
 
     @Test
@@ -285,7 +293,9 @@ class HeartIslandApplicationTest {
                 "20260723130000",
                 "20260723140000",
                 "20260723150000",
-                "20260723160000"
+                "20260723160000",
+                "20260723170000",
+                "20260723171000"
         );
 
         var outboxColumns = jdbcTemplate.queryForList(
@@ -340,6 +350,19 @@ class HeartIslandApplicationTest {
         );
         assertThat(anonymousTables).containsExactlyInAnyOrder(
                 "anonymous_chat_request", "anonymous_conversation", "anonymous_participant", "anonymous_message"
+        );
+
+        var counselingTables = jdbcTemplate.queryForList(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() " +
+                        "AND table_name IN ('counselor_application', 'counselor_credential', 'counselor_profile', 'expertise', " +
+                        "'counselor_expertise', 'counselor_application_expertise', 'counselor_schedule_rule', " +
+                        "'counselor_schedule_override', 'counselor_slot')",
+                String.class
+        );
+        assertThat(counselingTables).containsExactlyInAnyOrder(
+                "counselor_application", "counselor_credential", "counselor_profile", "expertise",
+                "counselor_expertise", "counselor_application_expertise", "counselor_schedule_rule",
+                "counselor_schedule_override", "counselor_slot"
         );
     }
 
@@ -640,6 +663,71 @@ class HeartIslandApplicationTest {
     }
 
     @Test
+    void counselorApplicationEncryptsCredentialsAndScheduleGenerationIsIdempotent() throws Exception {
+        String suffix = Long.toUnsignedString(System.nanoTime());
+        String counselorEmail = "counselor-" + suffix + "@example.com";
+        String adminEmail = "counselor-admin-" + suffix + "@example.com";
+        String password = "Counselor-Flow-Password-123";
+        long counselorId = registerAndGetId(counselorEmail, password, "Counselor Nick");
+        long adminId = registerAndGetId(adminEmail, password, "Counselor Admin");
+        jdbcTemplate.update("""
+                INSERT INTO user_role (id, user_id, role_id, granted_by, granted_at, created_at)
+                SELECT ?, ?, id, NULL, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) FROM role WHERE code = 'ADMIN'
+                """, DefaultIdentifierGenerator.getInstance().nextId(null), adminId);
+
+        var pendingFile = storedFileService.uploadTemporary(new FileUploadRequest(counselorId,
+                FilePurpose.COUNSELOR_CREDENTIAL, "license.pdf", "application/pdf",
+                "%PDF-counselor-credential".getBytes(StandardCharsets.UTF_8)));
+        var credential = storedFileService.activateOwned(pendingFile.id(), counselorId, FilePurpose.COUNSELOR_CREDENTIAL);
+        String counselorToken = accessToken(login(counselorEmail, password));
+        String adminToken = accessToken(login(adminEmail, password));
+
+        Map<String, Object> applicationRequest = new java.util.LinkedHashMap<>();
+        applicationRequest.put("realName", "Counselor Secret Name");
+        applicationRequest.put("introduction", "careful text support");
+        applicationRequest.put("credentialFileIds", List.of(credential.id()));
+        applicationRequest.put("expertiseCodes", List.of("ANXIETY"));
+        HttpResponse<String> submitted = apiRequest("POST", "/counselors/applications", json(applicationRequest), counselorToken, null, null);
+        assertThat(submitted.statusCode()).withFailMessage(submitted.body()).isEqualTo(200);
+        long applicationId = body(submitted).at("/data/id").asLong();
+        assertThat(submitted.body()).doesNotContain("Counselor Secret Name");
+        byte[] nameCiphertext = jdbcTemplate.queryForObject("SELECT real_name_ciphertext FROM counselor_application WHERE id = ?", byte[].class, applicationId);
+        assertThat(new String(nameCiphertext, StandardCharsets.ISO_8859_1)).doesNotContain("Counselor Secret Name");
+        assertThat(jdbcTemplate.queryForObject("SELECT is_encrypted FROM stored_file WHERE id = ?", Boolean.class, credential.id())).isTrue();
+
+        HttpResponse<String> approved = apiRequest("POST", "/admin/counselor-applications/" + applicationId + "/actions",
+                json(Map.of("action", "APPROVE", "reviewNote", "credential verified")), adminToken, null, null);
+        assertThat(approved.statusCode()).withFailMessage(approved.body()).isEqualTo(200);
+        assertThat(body(approved).at("/data/status").asText()).isEqualTo("APPROVED");
+        assertThat(jdbcTemplate.queryForList("SELECT r.code FROM user_role ur JOIN role r ON r.id = ur.role_id WHERE ur.user_id = ? AND ur.revoked_at IS NULL", String.class, counselorId))
+                .contains("USER", "COUNSELOR");
+
+        counselorToken = accessToken(login(counselorEmail, password));
+        LocalDate effective = LocalDate.now(CounselingService.BUSINESS_ZONE).plusDays(1);
+        Map<String, Object> ruleRequest = new java.util.LinkedHashMap<>();
+        ruleRequest.put("weekday", effective.getDayOfWeek().getValue());
+        ruleRequest.put("startTime", "09:00:00");
+        ruleRequest.put("endTime", "10:00:00");
+        ruleRequest.put("effectiveFrom", effective.toString());
+        HttpResponse<String> rule = apiRequest("POST", "/schedules/rules", json(ruleRequest), counselorToken, null, null);
+        assertThat(rule.statusCode()).withFailMessage(rule.body()).isEqualTo(200);
+        long generatedSlots = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM counselor_slot WHERE counselor_id = ? AND slot_date >= ?", Long.class, counselorId, java.sql.Date.valueOf(effective));
+        assertThat(generatedSlots).isGreaterThan(0);
+        long slotRowsBeforeRerun = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM counselor_slot WHERE counselor_id = ?", Long.class, counselorId);
+        assertThat(counselingService.generateSlots(effective, 60)).isEqualTo(0);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM counselor_slot WHERE counselor_id = ?", Long.class, counselorId)).isEqualTo(slotRowsBeforeRerun);
+
+        HttpResponse<String> close = apiRequest("POST", "/schedules/overrides", json(Map.of(
+                "slotDate", effective.toString(), "startTime", "09:00:00", "endTime", "09:30:00", "action", "CLOSE")), counselorToken, null, null);
+        assertThat(close.statusCode()).withFailMessage(close.body()).isEqualTo(200);
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM counselor_slot WHERE counselor_id = ? AND slot_date = ? AND start_time = '09:00:00'", String.class, counselorId, java.sql.Date.valueOf(effective))).isEqualTo("CLOSED");
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM counselor_slot WHERE counselor_id = ? AND slot_date = ? AND start_time = '09:30:00'", String.class, counselorId, java.sql.Date.valueOf(effective))).isEqualTo("AVAILABLE");
+        HttpResponse<String> publicSlots = apiRequest("GET", "/counselors/" + counselorId + "/slots?from=" + effective + "&to=" + effective, null, null, null, null);
+        assertThat(publicSlots.statusCode()).isEqualTo(200);
+        assertThat(body(publicSlots).at("/data").toString()).doesNotContain("09:00");
+    }
+
+    @Test
     void superAdminBootstrapIsOneShotAndAuditedWithoutRecordingSecret() {
         String suffix = Long.toUnsignedString(System.nanoTime());
         String email = "bootstrap-" + suffix + "@example.com";
@@ -833,7 +921,7 @@ class HeartIslandApplicationTest {
         return response.headers().firstValue("set-cookie").orElseThrow().split(";", 2)[0];
     }
 
-    private String json(Map<String, String> value) throws Exception {
+    private String json(Object value) throws Exception {
         return objectMapper.writeValueAsString(value);
     }
 }

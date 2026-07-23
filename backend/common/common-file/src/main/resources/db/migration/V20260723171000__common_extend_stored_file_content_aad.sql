@@ -1,0 +1,1 @@
+ALTER TABLE stored_file MODIFY COLUMN content_aad VARCHAR(512) NULL;

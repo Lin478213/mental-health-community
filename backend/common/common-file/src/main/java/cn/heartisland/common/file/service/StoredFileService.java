@@ -106,6 +106,16 @@ public class StoredFileService {
         return new StoredFileContent(file, content);
     }
 
+    /** Verifies that a business workflow may attach this active file without exposing repository internals. */
+    public StoredFile requireOwnedActive(long fileId, long ownerId, FilePurpose purpose) {
+        StoredFile file = repository.findById(fileId)
+                .orElseThrow(() -> new FileException(FileErrorCode.FILE_NOT_FOUND, "file not found"));
+        if (file.ownerId() != ownerId || file.purpose() != purpose || file.status() != FileStatus.ACTIVE) {
+            throw new FileException(FileErrorCode.FILE_ACCESS_DENIED, "file is not an active owned file");
+        }
+        return file;
+    }
+
     public void validateCount(FilePurpose purpose, int count) {
         validator.validateCount(purpose, count);
     }
