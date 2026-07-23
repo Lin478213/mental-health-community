@@ -6,9 +6,9 @@
 |---|---|
 | 产品名称 | 心岛 |
 | 文档类型 | 后端、通用模块、网关模块开发计划 |
-| 文档版本 | v3.4-development |
+| 文档版本 | v3.5-development |
 | 创建日期 | 2026-07-21 |
-| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A、C-05、C-06、I-02A、C-07、C-08、C-09、C-10、I-01B、U-01、U-02、M-01、M-02、M-03、R-01、I-02B、R-02、S-01、S-02、S-03、N-01、A-01 已完成；下一单元为 Q-01 |
+| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A、C-05、C-06、I-02A、C-07、C-08、C-09、C-10、I-01B、U-01、U-02、M-01、M-02、M-03、R-01、I-02B、R-02、S-01、S-02、S-03、N-01、A-01 已完成；Q-01 进行中 |
 | 关联文档 | `docs/PRD.md`、`docs/design.md`、`docs/apidesign.md`、`docs/database.md` |
 
 ## 2. 计划目标
@@ -187,7 +187,7 @@ docs/
 
 | 单元 | 已交付内容 | 验证 | 提交 | 剩余项 |
 |---|---|---|---|---|
-| I-01B | `docker-compose.yml` 的 Compose Secret、`mysql` 首启账号脚本、`db-migrate` 一次性 Flyway 容器与 `afterMigrate` 权限回调；`.env.example` 和运行文档 | `docker compose config` 与 migrate profile 均通过；真实 Flyway 11.20.3 容器验证 5 个迁移并执行回调；app 账号仅有业务表最小权限，`flyway_schema_history` 查询、`audit_log` 更新和删除均返回权限拒绝 | 本轮提交 | 审计日志保留期及到期处置审批仍需法律和运营确认 |
+| I-01B | `docker-compose.yml` 的 Compose Secret、`mysql` 首启账号脚本、`db-migrate` 一次性 Flyway 容器与 `afterMigrate` 权限回调；`.env.example` 和运行文档 | `docker compose config` 与 migrate profile 均通过；真实 Flyway 11.20.3 容器验证 17 个迁移并执行回调；app 账号仅有业务表最小权限，`flyway_schema_history` 查询、`audit_log` 更新和删除均返回权限拒绝 | `0f9d6f4` | 审计日志保留期及到期处置审批仍需法律和运营确认 |
 | B-01 | Java 21 多模块父工程、Wrapper、应用启动、配置校验、健康检查 | 3 个测试；真实 `/api/actuator/health` 返回 `UP` | `5738de5` | 无 |
 | C-01 | 统一响应、公共错误码、分页排序、TraceId、TraceContextView | 6 个单测；依赖树无 Spring Web | `7fc78c1` | 无；C-04 已完成 HTTP 与 OpenAPI 接入 |
 | C-02 | 审计基类、Trace 自动填充、逻辑删除、乐观锁、状态冲突断言、Outbox 基础迁移 | 4 个测试；MySQL 8.4 提交/回滚验证 | `2ea6587` | 由 C-02R 完成事件版本/发生时间/恢复字段扩展；账号权限在 I-01B 验证 |
@@ -208,7 +208,7 @@ docs/
 | S-03 | `counseling` | 已完成 | S-02 | `ConsultationService`、咨询会话/消息/记录/评价迁移、REST 记录/评价接口、咨询专用 STOMP 通道；会话数据密钥包裹和消息/记录 AES-GCM AAD | `HeartIslandApplicationTest` 19 个真实 MySQL/Redis 用例通过：时间窗口、消息与记录加密、客户端幂等、参与者隔离、一次评价/回复；应用 `verify`、全仓 `clean verify` 和 Docker 配置校验通过 | 本轮开发 | 无；N-01 开始通知与 Outbox 消费 |
 | N-01 | `notification` | 已完成 | S-03 | `NotificationService`、通知和 `event_consumption` 迁移、通知列表/未读/已读/目标接口、Outbox 消费幂等和 `/user/queue/notifications` 实时推送 | `HeartIslandApplicationTest` 20 个真实 MySQL/Redis 用例通过：重复事件只生成一条通知、消费幂等、接收者隔离、未读准确、已读和目标接口；应用 `verify`、全仓 `clean verify`、Docker 配置和 diff 检查通过 | 本轮开发 | 无；A-01 开始管理员后台 |
 | A-01 | `admin` | 已完成 | N-01 | 管理仪表盘、用户查询、志愿者/咨询师申请队列、举报最小上下文与处置、审计/身份解锁查询、超管二次认证、创建管理员临时密码、角色变更与管理员禁用/启用 | `HeartIslandApplicationTest` 21 个真实 MySQL/Redis 用例通过：普通用户后台拒绝、管理员查询、错误密码/错操作二次认证拒绝、临时密码不入审计、角色授予/撤销、禁用后 token 撤销；`HeartIslandPackagingIT` 验证 admin 嵌套 JAR；Method Security 拒绝稳定映射为 403；JDK 21 应用 `verify` 通过 | 本轮开发 | Q-01 进行全模块验收 |
-| Q-01 | 全模块验收 | 进行中 | A-01 | 真实应用镜像、Compose 迁移链、Nginx 闭环、部署与恢复说明 | 隔离 `heart-island-q01` Compose 项目从空卷执行 17 个迁移；MySQL/Redis/Nginx 健康、应用经网关 `/api/actuator/health` 返回 `UP`；运行账号读取迁移历史和更新审计日志均被拒绝；SQL 备份导入独立恢复库后仍有 17 条 Flyway 历史 | 本轮开发 | 冻结压测机器和 P95/WebSocket 指标，完成负载与演示流程验收；关闭 B-00 产品确认项 |
+| Q-01 | 全模块验收 | 进行中 | A-01 | 真实应用镜像、Compose 迁移链、Nginx 闭环、部署与恢复说明 | 隔离 `heart-island-q01` Compose 项目从空卷执行 17 个迁移；MySQL/Redis/Nginx 健康、应用经网关 `/api/actuator/health` 返回 `UP`；运行账号在 59 张业务表具备显式 DML 白名单，读取迁移历史和更新审计日志均被拒绝；SQL 备份导入独立恢复库后仍有 17 条 Flyway 历史；网关演示脚本完成注册、登录、发帖、点赞和关注 | `de3344f`、`0f9d6f4` | 冻结压测机器和 P95/WebSocket 指标，完成负载验收；关闭 B-00 产品确认项 |
 
 ### 5.6 PRD 后端覆盖矩阵
 
@@ -418,7 +418,7 @@ Optional 和 Not Included 不得混入第一版：不接入 DeepSeek、支付、
 
 ### 6.4 common-security
 
-状态：**待开始**，计划单元 C-06。
+状态：**已完成**，计划单元 C-06，提交 `de35745`。
 
 职责：
 
@@ -471,7 +471,7 @@ Optional 和 Not Included 不得混入第一版：不接入 DeepSeek、支付、
 
 ### 6.6 common-log
 
-状态：**进行中**。基础实现提交 `da5ab5c`，尚缺 OTel Bridge 与端到端审计关联验收。
+状态：**已完成**。C-03R 已补 OTel Bridge、端到端审计关联与应用装配验收，提交 `d6aed23`。
 
 职责：
 
@@ -494,7 +494,7 @@ Optional 和 Not Included 不得混入第一版：不接入 DeepSeek、支付、
 
 ### 6.7 common-redis
 
-状态：**待开始**，计划单元 C-05。
+状态：**已完成**，计划单元 C-05，提交 `070d9dc`。
 
 职责：
 
@@ -705,13 +705,13 @@ Redis 不可用时，单体应用切换到有容量上限和过期时间的本�
 
 | 批次 | 状态 | 表范围 | 归属单元 |
 |---|---|---|---|
-| D-00 | 进行中 | Outbox、`audit_log`、`scheduled_task_run` 已创建；事件信封修订和 Outbox 调度基础已完成，消费幂等表和运行账号权限待完成 | C-02R、C-03、C-09、I-01B |
-| D-01 | 待开始 | 用户、角色、权限、志愿者申请、令牌版本、刷新会话 | U-01、U-02 |
-| D-02 | 待开始 | 文件元数据、加密元数据 | C-07、C-08 |
+| D-00 | 已完成 | Outbox、`audit_log`、`scheduled_task_run`、事件消费幂等表和受限运行账号授权 | C-02R、C-03、C-09、I-01B、N-01 |
+| D-01 | 已完成 | 用户、角色、权限、志愿者申请、令牌版本、刷新会话 | U-01、U-02 |
+| D-02 | 已完成 | 文件元数据、加密元数据 | C-07、C-08 |
 | D-03 | 已完成 | 帖子、匿名身份/路由、评论、图片、话题、情绪标签、点赞、收藏、关注 | M-01 |
 | D-04 | 已完成 | 敏感词规则、举报、审核记录、用户处罚、危机事件/备注、身份解锁申请/授权/查看记录 | M-02、M-03 |
-| D-05 | 待开始 | 用户屏蔽、私信请求、普通会话/消息、匿名请求/参与者/会话/消息、消息举报 | R-01、R-02 |
-| D-06 | 待开始 | 咨询师认证、资质材料关联、主页、擅长领域、排班规则、具体时间槽、预约 | S-01、S-02 |
+| D-05 | 已完成 | 用户屏蔽、私信请求、普通会话/消息、匿名请求/参与者/会话/消息、消息举报 | R-01、R-02 |
+| D-06 | 已完成 | 咨询师认证、资质材料关联、主页、擅长领域、排班规则、具体时间槽、预约 | S-01、S-02 |
 | D-07 | 已完成 | 咨询会话、咨询消息、咨询记录、评价、咨询师回复 | S-03 |
 | D-08 | 已完成 | 通知和通知读取状态；通用事件消费幂等记录归 D-00 | N-01 |
 
@@ -847,3 +847,4 @@ Redis 不可用时，单体应用切换到有容量上限和过期时间的本�
 | 2026-07-23 | v3.2-development | N-01 完成：通知表和通用事件消费幂等表、允许事件目录、Outbox 消费、重复投递幂等、本人列表/分类/未读/已读/目标接口、`/user/queue/notifications` 推送和断线补拉；应用级 20 个真实 MySQL/Redis 用例通过；下一步进入 A-01 | 待提交 |
 | 2026-07-23 | v3.3-development | A-01 完成：新增 admin 自动配置和管理用例编排，提供仪表盘、用户/申请/举报/审计/解锁查询、举报处置、超管二次认证、管理员创建与一次性临时密码、角色授予/撤销、管理员禁用/启用及会话撤销；补 Method Security 拒绝的稳定 403 映射；应用级 21 个真实 MySQL/Redis 用例和打包测试通过；下一步进入 Q-01 | 待提交 |
 | 2026-07-23 | v3.4-development | Q-01 进行中：新增 Java 21 多阶段应用镜像、非 root 启动和持久文件卷；Compose 接入真实应用、完整业务 Flyway 目录、Nginx 上游和 configtree 加密密钥；修复 Redis 仅监听回环导致容器间连接失败；隔离空卷 Compose、运行账号权限和备份恢复演练通过 | 待提交 |
+| 2026-07-23 | v3.5-development | Q-01 继续：运行账号授权改为静态 59 表白名单并撤销遗留 schema 级授权；隔离 Compose 重新执行回调，演示脚本经真实网关完成注册、登录、发帖、点赞和关注；文档同步已完成模块与迁移批次状态 | `0f9d6f4`、本轮提交 |
