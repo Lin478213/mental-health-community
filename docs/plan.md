@@ -6,9 +6,9 @@
 |---|---|
 | 产品名称 | 心岛 |
 | 文档类型 | 后端、通用模块、网关模块开发计划 |
-| 文档版本 | v3.5-development |
+| 文档版本 | v3.9-development |
 | 创建日期 | 2026-07-21 |
-| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A、C-05、C-06、I-02A、C-07、C-08、C-09、C-10、I-01B、U-01、U-02、M-01、M-02、M-03、R-01、I-02B、R-02、S-01、S-02、S-03、N-01、A-01 已完成；Q-01 进行中 |
+| 当前状态 | 后端 B-01 至 A-01、网关 I-02A/I-02B 和前端用户端技术接入已完成；Q-01 核心技术验证记录已具备，默认 Compose 前端 smoke 于 2026-07-24 复跑通过；正式性能门槛及产品/运营/合规决策未关闭，Q-01 仍进行中 |
 | 关联文档 | `docs/PRD.md`、`docs/design.md`、`docs/apidesign.md`、`docs/database.md` |
 
 ## 2. 计划目标
@@ -82,6 +82,11 @@ docs/
   PRD.md
   design.md
   plan.md
+
+frontend/                       [x]
+  package.json                 [x]
+  src/                         [x]
+  public/                      [x]
 ```
 
 说明：项目发起人已于 2026-07-21 发出开始开发指令。未标记目录仍按单模块门禁逐步创建，禁止预建空业务模块冒充进度。
@@ -177,7 +182,7 @@ docs/
 | S-03 | `counseling` | 已完成 | S-02 | 咨询会话、加密消息、记录、结束、评价和回复 | `HeartIslandApplicationTest` 19 个真实 MySQL/Redis 用例通过：咨询时间窗口、会话状态、AES-GCM 消息/记录、客户端消息幂等、参与者隔离、一次评价和一次咨询师回复；咨询专用 STOMP 通道已接入；`HeartIslandPackagingIT` 验证咨询迁移资源；JDK 21 应用 `verify` 和全仓 `clean verify` 通过；本轮提交 |
 | N-01 | `notification` | 已完成 | S-03 | 通知列表、分类、未读、实时推送和断线补拉 | `HeartIslandApplicationTest` 20 个真实 MySQL/Redis 用例通过：通知迁移、事件消费幂等、本人列表/未读/已读/目标隔离；`NotificationOutboxPublisher` 接入通用 Outbox 调度并向 `/user/queue/notifications` 推送；`HeartIslandPackagingIT` 验证通知迁移资源；JDK 21 应用 `verify` 和全仓 `clean verify` 通过；本轮提交 |
 | A-01 | `admin` | 已完成 | N-01 | 审核队列、处置、认证审核、管理员管理和审计查询 | 管理员/超管分级、二次认证、会话撤销、审计查询和拒绝失败关闭通过 |
-| Q-01 | 全模块验收 | 进行中 | A-01 | 权限、并发、链路、压测、演示数据、恢复和部署文档 | 真实 Compose、完整迁移、网关闭环、运行账号权限、恢复演练、STOMP 网关闭环和本地性能基线已通过；产品/运营/合规待确认项仍未关闭，见 `docs/q01-baseline.md` |
+| Q-01 | 全模块验收 | 进行中 | A-01 | 权限、并发、链路、压测、演示数据、恢复和部署文档 | 真实 Compose、完整迁移、网关闭环、运行账号权限、恢复演练、STOMP 网关闭环和本地性能基线已有技术证据；“已有证据”不等于正式性能通过；产品/运营/合规待确认项仍未关闭，见 `docs/q01-baseline.md` |
 
 同一主模块允许拆成多个更小提交。表中后一单元依赖前一单元时，必须等待前一单元测试和 Git 提交完成后再开始。
 
@@ -208,7 +213,21 @@ docs/
 | S-03 | `counseling` | 已完成 | S-02 | `ConsultationService`、咨询会话/消息/记录/评价迁移、REST 记录/评价接口、咨询专用 STOMP 通道；会话数据密钥包裹和消息/记录 AES-GCM AAD | `HeartIslandApplicationTest` 19 个真实 MySQL/Redis 用例通过：时间窗口、消息与记录加密、客户端幂等、参与者隔离、一次评价/回复；应用 `verify`、全仓 `clean verify` 和 Docker 配置校验通过 | 本轮开发 | 无；N-01 开始通知与 Outbox 消费 |
 | N-01 | `notification` | 已完成 | S-03 | `NotificationService`、通知和 `event_consumption` 迁移、通知列表/未读/已读/目标接口、Outbox 消费幂等和 `/user/queue/notifications` 实时推送 | `HeartIslandApplicationTest` 20 个真实 MySQL/Redis 用例通过：重复事件只生成一条通知、消费幂等、接收者隔离、未读准确、已读和目标接口；应用 `verify`、全仓 `clean verify`、Docker 配置和 diff 检查通过 | 本轮开发 | 无；A-01 开始管理员后台 |
 | A-01 | `admin` | 已完成 | N-01 | 管理仪表盘、用户查询、志愿者/咨询师申请队列、举报最小上下文与处置、审计/身份解锁查询、超管二次认证、创建管理员临时密码、角色变更与管理员禁用/启用 | `HeartIslandApplicationTest` 21 个真实 MySQL/Redis 用例通过：普通用户后台拒绝、管理员查询、错误密码/错操作二次认证拒绝、临时密码不入审计、角色授予/撤销、禁用后 token 撤销；`HeartIslandPackagingIT` 验证 admin 嵌套 JAR；Method Security 拒绝稳定映射为 403；JDK 21 应用 `verify` 通过 | 本轮开发 | Q-01 进行全模块验收 |
-| Q-01 | 全模块验收 | 进行中 | A-01 | 真实应用镜像、Compose 迁移链、Nginx 闭环、部署与恢复说明 | 隔离 `heart-island-q01` Compose 项目从空卷执行 17 个迁移；MySQL/Redis/Nginx 健康、应用经网关 `/api/actuator/health` 返回 `UP`；运行账号在 59 张业务表具备显式 DML 白名单，读取迁移历史和更新审计日志均被拒绝；SQL 备份导入独立恢复库后仍有 17 条 Flyway 历史；网关演示脚本完成注册、登录、发帖、点赞和关注 | `de3344f`、`0f9d6f4` | 冻结压测机器和 P95/WebSocket 指标，完成负载验收；关闭 B-00 产品确认项 |
+| Q-01 | 全模块验收 | 进行中 | A-01 | 真实应用镜像、Compose 迁移链、Nginx 闭环、部署与恢复说明 | 隔离 `heart-island-q01` Compose 项目从空卷执行 17 个迁移；MySQL/Redis/Nginx 健康、应用经网关 `/api/actuator/health` 返回 `UP`；运行账号在 59 张业务表具备显式 DML 白名单，读取迁移历史和更新审计日志均被拒绝；SQL 备份导入独立恢复库后仍有 17 条 Flyway 历史；网关演示脚本完成注册、登录、发帖、点赞和关注；默认 Compose 的 `frontend-smoke.ps1` 于 2026-07-24 通过 9 项检查，`stomp-smoke.ps1` 同日通过非法 Origin、认证 CONNECT、订阅授权和双端消息投递（详见 `docs/q01-baseline.md`） | `de3344f`、`0f9d6f4` | 冻结压测机器和 P95/WebSocket 指标，完成正式负载验收；关闭 B-00 产品确认项 |
+
+### 5.5.1 前端当前实施状态
+
+前端已不再只是静态演示：`frontend/` 现为 Vue 3 + TypeScript + Element Plus 应用，已接入真实 REST 请求封装、内存 access token 与 HttpOnly Refresh Cookie 刷新、注册/登录、帖子流、评论、点赞、收藏、消息请求、消息历史、通知、咨询师查询和经网关 `/api/ws` 的 STOMP WebSocket。当前用户端技术主流程可运行，但不等同于所有 PRD 角色工作流或最终产品验收均已完成。
+
+当前证据和开放项：
+
+- [x] 源码中已存在前端应用、REST API 客户端和 STOMP 客户端；前端入口与 Nginx 静态资源路径已接入 Compose 镜像构建定义。
+- [x] 前端 `npm run build` 已通过 `vue-tsc` 类型检查和 Vite 生产构建；access token 未写入 `localStorage`。
+- [x] Docker Compose 前端镜像 smoke 已通过：`docker/q01/frontend-smoke.ps1` 于 2026-07-24 在 `http://localhost:8080` 通过 9 项检查，覆盖 `frontend/dist`、根路径、SPA 深链接、健康端点、注册、登录和 Refresh Cookie、`/users/me`、帖子列表和发帖，以及非法 WebSocket Origin 403。该脚本不包含同源 WebSocket 101 或 STOMP 消息投递；同源实时链路应引用 `stomp-smoke.ps1` 的独立证据。
+- [x] 浏览器验收已覆盖桌面和 390px 移动视口：登录恢复、真实帖子、评论弹窗、私信请求入口、消息页和无横向溢出通过；该手工检查不等同于设计文档第 17 节的全尺寸正式验收。
+- [ ] 性能 warning：现有 `docs/q01-baseline.md` 只覆盖本地后端健康、WebSocket 握手和 STOMP 消息基线，不是前端 bundle、首屏、页面交互或生产容量结论；产品 P95、500 长连接和前端性能验收仍未确认。
+- [ ] 未完成门禁包括 B-00 中文件材料、咨询记录、审计证据、社区申诉、危机资源和业务单元逐项评审等未勾选项，以及设计文档第 17 节尚未完成的正式视觉、无障碍和产品状态验收。
+- [ ] 外部合规/产品/运营/性能决策仍待责任方登记并关闭：头像与资质材料规则及恶意文件扫描、咨询记录保留与注销处理、审计证据保留、社区申诉与通知保留、危机资源负责人/地区/更新周期、HTTP/消息 P95 与 500 长连接门槛；范围以 `docs/adr/0003-q01-open-decision-register.md` 为准。本计划不把本地技术验证表述为法律、合规、产品或正式性能批准。
 
 ### 5.6 PRD 后端覆盖矩阵
 
@@ -851,3 +870,5 @@ Redis 不可用时，单体应用切换到有容量上限和过期时间的本�
 | 2026-07-23 | v3.6-development | 修复真实 WebSocket 闭环：`/api/ws` 正确转发至应用 `/api/ws`，HTTP 握手匿名放行、STOMP CONNECT JWT 鉴权、会话用户持久化、数字用户队列路由和普通消息双端投递通过；新增 `docker/q01/stomp-smoke.ps1`、`docker/q01/baseline.ps1` 和 `docs/q01-baseline.md`。当前基线为 HTTP health P95 32.88 ms、STOMP 消息 P95 12.87 ms；Q-01 仍等待产品/运营/合规决策项 | `2a1220b` |
 | 2026-07-23 | v3.7-development | Q-01 技术收口：多阶段 Docker 构建成功，BuildKit Maven 缓存挂载和 `docker/q01/verify-image.ps1` 已加入；镜像摘要 `sha256:e19847...` 经非 root、JAR 模块内容、真实健康端点和 STOMP 网关闭环验证；重复迁移、运行账号权限和全仓 `mvn clean verify` 通过。剩余项仅为外部产品/运营/合规决策登记，见 `docs/adr/0003-q01-open-decision-register.md` | 本轮 |
 | 2026-07-23 | v3.8-development | 修复静态前端同源部署的 WebSocket Origin 缺口：Spring STOMP 握手改为读取 `CommonWebProperties`，本地 8080/8088/5173 Origin 由网关和应用统一允许；新增配置单测，重新构建镜像并用 `Origin: http://localhost:8088` 真实 smoke 通过 | `843a13f` |
+| 2026-07-24 | v3.9-development | 文档审阅收口：记录默认 Compose 前端 smoke 9 项复跑证据，区分前端 smoke 与 STOMP 实时链路证据；设计第 17 节继续保持正式验收未勾选并记录当前 CSS/尺寸差异；明确 Q-01 性能和产品/运营/合规开放项，记录当前 STOMP smoke 复跑的 PowerShell 本地化兼容性问题 | 本轮文档变更 |
+| 2026-07-24 | v3.10-development | 修复 `stomp-smoke.ps1` 非法 Origin 检查对英文异常文本的依赖，改用 HTTP Upgrade 403 探针；默认 Compose 的 STOMP smoke 重新通过非法 Origin、认证 CONNECT、订阅授权和双端消息投递；同步更新 Q-01 证据边界，正式性能及产品/运营/合规决策仍保持开放 | 本轮代码与文档变更 |

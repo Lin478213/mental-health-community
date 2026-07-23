@@ -842,7 +842,10 @@ class HeartIslandApplicationTest {
         assertThat(cancelled.statusCode()).withFailMessage(cancelled.body()).isEqualTo(200);
         assertThat(jdbcTemplate.queryForObject("SELECT status FROM counselor_slot WHERE id = ?", String.class, slotId)).isEqualTo("AVAILABLE");
 
-        LocalDate nearDate = LocalDate.now(CounselingService.BUSINESS_ZONE).plusDays(1);
+        java.time.LocalDateTime nearNow = java.time.LocalDateTime.now(CounselingService.BUSINESS_ZONE);
+        LocalDate nearDate = nearNow.toLocalTime().isBefore(LocalTime.of(9, 0))
+                ? nearNow.toLocalDate()
+                : nearNow.toLocalDate().plusDays(1);
         long nearSlotId = insertAppointmentTestSlot(counselorId, nearDate, LocalTime.of(9, 0));
         HttpResponse<String> nearSubmitted = apiRequestWithIdempotency("POST", "/appointments",
                 json(Map.of("counselorId", counselorId, "slotId", nearSlotId)), clientToken, UUID.randomUUID().toString());

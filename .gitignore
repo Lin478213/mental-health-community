@@ -5,6 +5,8 @@
 data/
 logs/
 .omo/
+frontend/node_modules/
+frontend/dist/
 
 ### IntelliJ IDEA ###
 *.iml

@@ -45,3 +45,9 @@ The Q-01 application was rebuilt from the repository Dockerfile and deployed thr
 ## 解释边界
 
 该基线冻结本地机器和测量方法，供后续比较使用。它不替代生产硬件、真实网络、1 万用户/10 万帖子/100 万消息数据集或正式容量门槛；产品 P95 门槛和 500 长连接目标仍需在性能评审中确认。
+
+## 当前前端 Compose smoke
+
+2026-07-24 在当前默认 Compose 入口 `http://localhost:8080` 执行 `docker/q01/frontend-smoke.ps1`，结果为 `status=passed`，通过 9 项检查：Nginx 镜像包含 `frontend/dist`、根路径 200、SPA 深链接 200、健康端点 200、注册、登录并返回 Refresh `Set-Cookie`、`/users/me`、帖子列表和发帖，以及非法 WebSocket Origin 403。该脚本不包含同源 WebSocket 101 或 STOMP 消息投递；同源实时链路应以 `docker/q01/stomp-smoke.ps1` 的独立记录为准。该结果证明当前静态资源和基础 REST 部署闭环，不代表正式首屏性能或 500 长连接容量已获批准。
+
+同日使用 `docker/q01/stomp-smoke.ps1 -GatewayUrl http://localhost:8080 -Origin http://localhost:8080` 复跑通过：非法 Origin 返回 403、STOMP CONNECT 完成认证、双方订阅成功，普通消息通过 SEND 投递到发送方和接收方。脚本的非法 Origin 检查已改为 HTTP Upgrade 探针，不依赖本地化的 .NET WebSocket 异常文本。

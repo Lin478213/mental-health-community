@@ -4,6 +4,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.Net.Http
 $api = "$GatewayUrl/api"
 $suffix = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 $password = "Stomp-Smoke-123"
@@ -50,16 +51,28 @@ function Receive-Stomp($socket, [int]$timeoutMs) {
 }
 
 function Assert-BlockedOrigin {
-    $socket = [System.Net.WebSockets.ClientWebSocket]::new()
-    $socket.Options.SetRequestHeader("Origin", "http://evil.test")
+    $handler = [System.Net.Http.HttpClientHandler]::new()
+    $handler.AllowAutoRedirect = $false
+    $client = [System.Net.Http.HttpClient]::new($handler)
+    $request = [System.Net.Http.HttpRequestMessage]::new(
+        [System.Net.Http.HttpMethod]::Get,
+        "$GatewayUrl/api/ws")
     try {
-        [void]$socket.ConnectAsync([Uri]"$($GatewayUrl.Replace("http", "ws"))/api/ws",
-            [Threading.CancellationToken]::None).GetAwaiter().GetResult()
-        throw "Untrusted Origin unexpectedly established a WebSocket"
-    } catch {
-        if ($_.Exception.Message -notmatch "403|101 was expected") { throw }
+        [void]$request.Headers.TryAddWithoutValidation("Origin", "http://evil.test")
+        [void]$request.Headers.TryAddWithoutValidation("Upgrade", "websocket")
+        [void]$request.Headers.TryAddWithoutValidation("Connection", "Upgrade")
+        $response = $client.SendAsync($request).GetAwaiter().GetResult()
+        try {
+            if ([int]$response.StatusCode -ne 403) {
+                throw "Untrusted Origin expected HTTP 403 but received $([int]$response.StatusCode)"
+            }
+        } finally {
+            $response.Dispose()
+        }
     } finally {
-        $socket.Dispose()
+        $request.Dispose()
+        $client.Dispose()
+        $handler.Dispose()
     }
 }
 

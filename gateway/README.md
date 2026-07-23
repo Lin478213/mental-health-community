@@ -9,13 +9,13 @@
 | `nginx.conf` | 主配置（events/http include conf.d） |
 | `conf.d/heart-island.conf` | server 块：upstream、限流 zone、log_format、安全头、location 配置 |
 | `snippets/heart-island-proxy.conf` | 通用 proxy 指令片段（Host/Forward/Trace/HTTP 1.1/keepalive），由 location `include` |
-| `html/index.html` | 最小入口页；实际前端构建产物可替换为同目录内容 |
+| `html/index.html` | 历史占位入口；实际运行时由 Nginx 镜像构建阶段复制 `frontend/dist` |
 
-`docker-compose.yml` 把本目录挂载到 nginx 容器的 `/etc/nginx` 与 `/usr/share/nginx/html`，并在同一 Compose 网络中运行真实 `heart-island-app:8080` 上游。
+`docker-compose.yml` 把本目录配置挂载到 nginx 容器的 `/etc/nginx`，并在同一 Compose 网络中运行真实 `heart-island-app:8080` 上游；前端构建产物由 `docker/heart-island-nginx/Dockerfile` 写入 `/usr/share/nginx/html`。
 
 ## 镜像版本
 
-`nginx:1.27-alpine`（默认 NGINX_VERSION）。本地拉不到 docker hub 时用 `m.daocloud.io/docker.io/library/nginx:1.27-alpine` 镜像加速再 `docker tag`。
+`nginx:1.27-alpine`（默认 `NGINX_IMAGE`）。本地拉不到 Docker Hub 时将 `NGINX_IMAGE` 覆盖为团队批准的镜像加速地址。
 
 ## 启动
 
@@ -25,14 +25,14 @@ docker compose up --build -d
 docker compose ps          # mysql、redis、nginx healthy；db-migrate exited (0)；heart-island-app running
 ```
 
-浏览器访问 `http://localhost:${GATEWAY_PORT:-8080}` 应能看到最小入口页；`http://localhost:${GATEWAY_PORT:-8080}/api/actuator/health` 必须经 Nginx 到真实应用并返回 `UP`。
+浏览器访问 `http://localhost:${GATEWAY_PORT:-8080}` 应能看到心岛前端；`http://localhost:${GATEWAY_PORT:-8080}/api/actuator/health` 必须经 Nginx 到真实应用并返回 `UP`。
 
 ## 验收点（I-02A）
 
 | 验收 | 命令 |
 |---|---|
 | `nginx -t` 配置合法 | 本仓库无 `nginx` CLI 时通过容器校验：`docker compose exec nginx nginx -t` 输出 `syntax is ok / test is successful` |
-| 浏览器访问根路径拿到占位首页 | `curl -i http://localhost:8080/` 应返回 `200` 与 `Content-Security-Policy` 等安全头 |
+| 浏览器访问根路径拿到前端 | `curl -i http://localhost:8080/` 应返回 `200` 与 `Content-Security-Policy` 等安全头 |
 | `/api/` 反向代理到 backend | `curl -i http://localhost:8080/api/actuator/health` 应返回 `200` 和 JSON `{"status":"UP"...}` |
 | Trace 透传：请求 `traceparent` 注入后端、响应 `X-Trace-Id` 透传回客户端 | `curl -i -H 'traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01' http://localhost:8080/api/actuator/health` 应在响应头得到 `X-Trace-Id` |
 | 上传超过 96 MB 返回明确 `413` | `curl -i -X POST -H 'Content-Type: application/octet-stream' --data-binary @<(head -c 100000000 /dev/urandom) http://localhost:8080/api/files/images` 应返回 `413 Request Entity Too Large`（默认 2 MB 也会在普通 `/api/` 路径触发；上传路径放宽到 96 MB，发送 > 96 MB 才触发） |
