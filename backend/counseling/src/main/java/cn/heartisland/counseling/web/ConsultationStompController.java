@@ -21,12 +21,12 @@ public class ConsultationStompController {
     @MessageMapping("/consultations/{appointmentId}/messages")
     public void message(@DestinationVariable long appointmentId, MessageRequest request, Principal principal) {
         if (!(principal instanceof org.springframework.security.core.Authentication authentication)
-                || !(authentication.getPrincipal() instanceof CounselingStompPrincipal stompPrincipal)) {
+                || !(authentication.getPrincipal() instanceof cn.heartisland.common.security.auth.AuthenticatedUser user)) {
             throw new IllegalStateException("consultation STOMP message without authenticated principal");
         }
-        ConsultationService.MessageView event = consultation.sendMessage(appointmentId, stompPrincipal.user(),
+        ConsultationService.MessageView event = consultation.sendMessage(appointmentId, user,
                 request == null ? null : request.clientMessageId(), request == null ? null : request.content());
-        messaging.convertAndSendToUser(Long.toString(consultation.otherParticipantId(appointmentId, stompPrincipal.user())),
+        messaging.convertAndSendToUser(Long.toString(consultation.otherParticipantId(appointmentId, user)),
                 "/queue/consultations", event);
     }
 

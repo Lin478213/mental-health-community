@@ -1,10 +1,9 @@
-package cn.heartisland.counseling.config;
+package cn.heartisland.messaging.config;
 
 import cn.heartisland.common.security.auth.AuthenticatedUser;
 import cn.heartisland.common.security.auth.TokenVersionResolver;
 import cn.heartisland.common.security.token.AccessClaims;
 import cn.heartisland.common.security.token.AccessTokenService;
-import cn.heartisland.counseling.web.CounselingStompPrincipal;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
@@ -20,15 +19,25 @@ import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBr
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Configuration
 @EnableWebSocketMessageBroker
-public class CounselingWebSocketConfiguration implements WebSocketMessageBrokerConfigurer {
+public class MessagingWebSocketConfiguration implements WebSocketMessageBrokerConfigurer {
+    private static final Pattern DIRECT_SEND = Pattern.compile("/app/conversations/[1-9][0-9]*/messages");
+    private static final Pattern ANONYMOUS_SEND = Pattern.compile("/app/anonymous/[1-9][0-9]*/messages");
+    private static final Pattern CONSULTATION_SEND = Pattern.compile("/app/consultations/[1-9][0-9]*/messages");
+    private static final Set<String> USER_QUEUES = Set.of(
+            "/user/queue/messages", "/user/queue/notifications", "/user/queue/appointments",
+            "/user/queue/consultations");
+
     private final AccessTokenService tokens;
     private final TokenVersionResolver versions;
 
-    public CounselingWebSocketConfiguration(AccessTokenService tokens, TokenVersionResolver versions) {
+    public MessagingWebSocketConfiguration(AccessTokenService tokens, TokenVersionResolver versions) {
         this.tokens = tokens;
         this.versions = versions;
     }
@@ -54,9 +63,13 @@ public class CounselingWebSocketConfiguration implements WebSocketMessageBrokerC
                 StompCommand command = accessor.getCommand();
                 if (StompCommand.CONNECT.equals(command)) {
                     authenticate(accessor);
-                } else if (StompCommand.SEND.equals(command) || StompCommand.SUBSCRIBE.equals(command)) {
-                    if (!(accessor.getUser() instanceof org.springframework.security.core.Authentication)) {
-                        throw new IllegalStateException("STOMP command without authentication");
+                } else if (StompCommand.SEND.equals(command)) {
+                    requireAuthenticated(accessor);
+                    requireDestination(accessor.getDestination(), DIRECT_SEND, ANONYMOUS_SEND, CONSULTATION_SEND);
+                } else if (StompCommand.SUBSCRIBE.equals(command)) {
+                    requireAuthenticated(accessor);
+                    if (!USER_QUEUES.contains(accessor.getDestination())) {
+                        throw new IllegalStateException("STOMP subscription destination is not allowed");
                     }
                 }
                 return MessageBuilder.createMessage(message.getPayload(), accessor.getMessageHeaders());
@@ -74,8 +87,23 @@ public class CounselingWebSocketConfiguration implements WebSocketMessageBrokerC
         if (snapshot == null || !snapshot.enabled() || snapshot.tokenVersion() != claims.tokenVersion()) {
             throw new IllegalStateException("revoked STOMP token");
         }
-        AuthenticatedUser user = new AuthenticatedUser(claims.userId(), snapshot.roles(), snapshot.tokenVersion(), snapshot.mustChangePassword());
-        var authorities = snapshot.roles().stream().map(SimpleGrantedAuthority::new).collect(Collectors.toList());
-        accessor.setUser(new UsernamePasswordAuthenticationToken(new CounselingStompPrincipal(user), null, authorities));
+        AuthenticatedUser user = new AuthenticatedUser(claims.userId(), snapshot.roles(),
+                snapshot.tokenVersion(), snapshot.mustChangePassword());
+        List<SimpleGrantedAuthority> authorities = snapshot.roles().stream()
+                .map(SimpleGrantedAuthority::new).collect(Collectors.toList());
+        accessor.setUser(new UsernamePasswordAuthenticationToken(user, null, authorities));
+    }
+
+    private static void requireAuthenticated(StompHeaderAccessor accessor) {
+        if (!(accessor.getUser() instanceof org.springframework.security.core.Authentication authentication)
+                || !(authentication.getPrincipal() instanceof AuthenticatedUser)) {
+            throw new IllegalStateException("STOMP command without authentication");
+        }
+    }
+
+    private static void requireDestination(String destination, Pattern... allowed) {
+        if (destination == null || List.of(allowed).stream().noneMatch(pattern -> pattern.matcher(destination).matches())) {
+            throw new IllegalStateException("STOMP send destination is not allowed");
+        }
     }
 }

@@ -14,13 +14,11 @@ import cn.heartisland.user.repository.UserRepository;
 import com.baomidou.mybatisplus.core.incrementer.DefaultIdentifierGenerator;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.function.LongSupplier;
 
 @AutoConfiguration
-@Import(CounselingWebSocketConfiguration.class)
 public class CounselingConfiguration {
     @Bean
     LongSupplier counselingIdGenerator() {

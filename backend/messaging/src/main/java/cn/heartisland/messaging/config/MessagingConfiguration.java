@@ -8,14 +8,17 @@ import cn.heartisland.messaging.service.MessagingService;
 import cn.heartisland.messaging.service.AnonymousChatCleanupTask;
 import cn.heartisland.messaging.service.AnonymousMessagingService;
 import cn.heartisland.messaging.web.MessagingController;
+import cn.heartisland.messaging.web.MessagingStompController;
 import com.baomidou.mybatisplus.core.incrementer.DefaultIdentifierGenerator;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.function.LongSupplier;
 
 @AutoConfiguration
+@Import(MessagingWebSocketConfiguration.class)
 public class MessagingConfiguration {
     @Bean
     LongSupplier messagingIdGenerator() {
@@ -45,5 +48,13 @@ public class MessagingConfiguration {
     MessagingController messagingController(MessagingService messaging, AnonymousMessagingService anonymousMessaging,
                                             TraceContextView traceContext) {
         return new MessagingController(messaging, anonymousMessaging, traceContext);
+    }
+
+    @Bean
+    MessagingStompController messagingStompController(MessagingService messaging,
+                                                      AnonymousMessagingService anonymousMessaging,
+                                                      TraceContextView traceContext,
+                                                      org.springframework.messaging.simp.SimpMessagingTemplate broker) {
+        return new MessagingStompController(messaging, anonymousMessaging, traceContext, broker);
     }
 }

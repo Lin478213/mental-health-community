@@ -231,6 +231,24 @@ public class AnonymousMessagingService {
         }
     }
 
+    public long otherParticipantUserId(long conversationId, AuthenticatedUser actor) {
+        byte[] token = lookupToken(actor.userId());
+        ParticipantRow own = requireParticipant(conversationId, token);
+        return jdbc.query("SELECT id, identity_ciphertext FROM anonymous_participant WHERE conversation_id = ? AND id <> ? AND left_at IS NULL",
+                (rs, row) -> new OtherParticipant(rs.getLong("id"), rs.getBytes("identity_ciphertext")),
+                conversationId, own.id()).stream().findFirst().map(other -> {
+                    if (other.identityCiphertext() == null) {
+                        throw new BusinessException(MessagingErrorCode.CONVERSATION_CLOSED, "anonymous participant identity purged");
+                    }
+                    try {
+                        return Long.parseLong(new String(crypto.decryptPacked(other.identityCiphertext(),
+                                new Aad("anonymous-participant", other.id(), "user-id-binding")), StandardCharsets.UTF_8));
+                    } catch (RuntimeException ex) {
+                        throw new BusinessException(MessagingErrorCode.CONVERSATION_NOT_FOUND, "anonymous participant");
+                    }
+                }).orElseThrow(() -> new BusinessException(MessagingErrorCode.CONVERSATION_NOT_FOUND, "anonymous participant"));
+    }
+
     @Transactional
     public void markRead(long conversationId, AuthenticatedUser actor, long seq) {
         byte[] token = lookupToken(actor.userId());
@@ -410,6 +428,7 @@ public class AnonymousMessagingService {
     public record MessageView(String id, long senderParticipantId, String clientMessageId, long seq, String body, Instant sentAt) { }
     private record RequestRow(long id, long sourceRefId, byte[] senderToken, byte[] recipientToken, byte[] senderCiphertext, String status) { }
     private record ParticipantRow(long id, byte[] token) { }
+    private record OtherParticipant(long id, byte[] identityCiphertext) { }
     private record ConversationRow(String status, byte[] wrappedDataKey) { }
     private record StoredMessage(long id, long senderParticipantId, String clientMessageId, long seq,
                                  byte[] ciphertext, byte[] nonce, Timestamp sentAt) { }

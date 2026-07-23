@@ -137,6 +137,13 @@ public class MessagingService {
         return new MessageView(Long.toString(id), actor.userId(), clientMessageId, seq, body.trim(), now);
     }
 
+    public long otherParticipantId(long conversationId, AuthenticatedUser actor) {
+        requireParticipant(conversationId, actor.userId());
+        return jdbc.query("SELECT user_id FROM direct_conversation_participant WHERE conversation_id = ? AND user_id <> ? AND left_at IS NULL",
+                (rs, row) -> rs.getLong(1), conversationId, actor.userId()).stream().findFirst()
+                .orElseThrow(() -> new BusinessException(MessagingErrorCode.CONVERSATION_NOT_FOUND, "conversation participant"));
+    }
+
     @Transactional
     public void markRead(long conversationId, AuthenticatedUser actor, long seq) {
         requireParticipant(conversationId, actor.userId());
