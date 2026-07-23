@@ -45,6 +45,6 @@ docker compose ps          # mysql、redis、nginx healthy；db-migrate exited (
 
 ## 业务边界（plan §8.3）
 
-- WebSocket 转发 `/api/ws` → backend `/ws`，握手 Origin 白名单、IP 限流、心跳/长连接超时已由 I-02B 配置
+- WebSocket 转发 `/api/ws` → backend `/api/ws`（应用 context-path 为 `/api`），握手 Origin 白名单、IP 限流、心跳/长连接超时已由 I-02B 配置
 - 业务鉴权（仅在 nginx 做 IP 级粗限流；角色、所有权、状态机校验由 backend 完成）
 - 直接公开本地存储目录（资质材料不公开，公开头像/帖子图片的受控下载仍由 backend 在 `/api/files/...` 提供）

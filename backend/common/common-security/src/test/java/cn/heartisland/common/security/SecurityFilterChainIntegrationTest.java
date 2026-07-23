@@ -102,6 +102,16 @@ class SecurityFilterChainIntegrationTest {
     }
 
     @Test
+    void websocketHandshakeEndpointReachesWebSocketLayerWithoutHttpBearer() {
+        ResponseEntity<String> response = restTemplate.getForEntity(
+                "http://localhost:" + port + "/api/ws", String.class);
+        // The minimal test app has no STOMP endpoint, so 404 is expected here. The important
+        // contract is that HTTP security does not reject the Upgrade entry point with 401;
+        // MessagingWebSocketConfiguration authenticates the STOMP CONNECT frame instead.
+        assertThat(response.getStatusCode()).isNotEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
     void validBearerTokenUnlocksProtectedEndpoint() {
         // Issue a real Access JWT; the auto-configured fallback resolver (no TokenVersionResolver
         // bean supplied in this test) returns a live snapshot matching the token's version.

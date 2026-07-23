@@ -14,7 +14,8 @@ import java.util.Set;
  * STOMP components; keeping it minimal limits what a sticky debug log or stray toString
  * could leak. Business modules that need PII read it from the user module's own APIs.
  */
-public record AuthenticatedUser(long userId, Set<String> roles, long tokenVersion, boolean mustChangePassword) {
+public record AuthenticatedUser(long userId, Set<String> roles, long tokenVersion, boolean mustChangePassword)
+        implements java.security.Principal {
 
     public AuthenticatedUser(long userId, Set<String> roles, long tokenVersion) {
         this(userId, roles, tokenVersion, false);
@@ -47,5 +48,11 @@ public record AuthenticatedUser(long userId, Set<String> roles, long tokenVersio
             if (r == null || !roles.contains(r)) return false;
         }
         return true;
+    }
+
+    /** Stable user-destination key; deliberately contains no email or display name. */
+    @Override
+    public String getName() {
+        return Long.toString(userId);
     }
 }

@@ -12,12 +12,14 @@ import org.springframework.messaging.simp.config.MessageBrokerRegistry;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
-import org.springframework.messaging.support.MessageBuilder;
+import org.springframework.messaging.support.MessageHeaderAccessor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.Set;
@@ -27,6 +29,7 @@ import java.util.stream.Collectors;
 @Configuration
 @EnableWebSocketMessageBroker
 public class MessagingWebSocketConfiguration implements WebSocketMessageBrokerConfigurer {
+    private static final Logger log = LoggerFactory.getLogger(MessagingWebSocketConfiguration.class);
     private static final Pattern DIRECT_SEND = Pattern.compile("/app/conversations/[1-9][0-9]*/messages");
     private static final Pattern ANONYMOUS_SEND = Pattern.compile("/app/anonymous/[1-9][0-9]*/messages");
     private static final Pattern CONSULTATION_SEND = Pattern.compile("/app/consultations/[1-9][0-9]*/messages");
@@ -59,20 +62,30 @@ public class MessagingWebSocketConfiguration implements WebSocketMessageBrokerCo
         registration.interceptors(new ChannelInterceptor() {
             @Override
             public Message<?> preSend(Message<?> message, MessageChannel channel) {
-                StompHeaderAccessor accessor = StompHeaderAccessor.wrap(message);
-                StompCommand command = accessor.getCommand();
-                if (StompCommand.CONNECT.equals(command)) {
-                    authenticate(accessor);
-                } else if (StompCommand.SEND.equals(command)) {
-                    requireAuthenticated(accessor);
-                    requireDestination(accessor.getDestination(), DIRECT_SEND, ANONYMOUS_SEND, CONSULTATION_SEND);
-                } else if (StompCommand.SUBSCRIBE.equals(command)) {
-                    requireAuthenticated(accessor);
-                    if (!USER_QUEUES.contains(accessor.getDestination())) {
-                        throw new IllegalStateException("STOMP subscription destination is not allowed");
-                    }
+                StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
+                if (accessor == null) {
+                    accessor = StompHeaderAccessor.wrap(message);
                 }
-                return MessageBuilder.createMessage(message.getPayload(), accessor.getMessageHeaders());
+                StompCommand command = accessor.getCommand();
+                try {
+                    if (StompCommand.CONNECT.equals(command)) {
+                        authenticate(accessor);
+                    } else if (StompCommand.SEND.equals(command)) {
+                        requireAuthenticated(accessor);
+                        requireDestination(accessor.getDestination(), DIRECT_SEND, ANONYMOUS_SEND, CONSULTATION_SEND);
+                    } else if (StompCommand.SUBSCRIBE.equals(command)) {
+                        requireAuthenticated(accessor);
+                        if (!USER_QUEUES.contains(accessor.getDestination())) {
+                            throw new IllegalStateException("STOMP subscription destination is not allowed");
+                        }
+                    }
+                } catch (IllegalStateException ex) {
+                    log.warn("Rejected STOMP {} command: {}", command, ex.getMessage());
+                    throw ex;
+                }
+                // Keep the original message so StompSubProtocolHandler can persist the
+                // CONNECT principal in the WebSocket session for later frames.
+                return message;
             }
         });
     }

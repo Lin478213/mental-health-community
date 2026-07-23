@@ -48,6 +48,7 @@ import org.springframework.security.authentication.AnonymousAuthenticationToken;
  *       stays inert instead of accepting every bearer token as anonymous.</li>
  *   <li>{@link SecurityFilterChain} — stateless, CSRF disabled for REST endpoints
  *       (Refresh Token is the CSRF-protected credential), {@code /api/auth/**} open and
+ *       the native WebSocket handshake endpoint open (STOMP CONNECT carries the JWT), and
  *       every other path requiring authentication. Business modules extend the chain via
  *       their own {@code @Order} filter beans.</li>
  *   <li>{@link SuperAdminBootstrapRunner} — registered with low priority so the
@@ -156,6 +157,10 @@ public class CommonSecurityAutoConfiguration {
                             "/auth/register",
                             "/api/auth/refresh",
                             "/auth/refresh",
+                            // Native WebSocket Upgrade is anonymous at HTTP level; the JWT is
+                            // carried by the subsequent STOMP CONNECT frame and checked there.
+                            "/ws",
+                            "/api/ws",
                             // OpenAPI and actuator info are deliberately public per plan §5.8
                             "/v3/api-docs/**",
                             "/api/v3/api-docs/**",
