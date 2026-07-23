@@ -1,6 +1,6 @@
 -- The application account has no schema-wide privileges. Keep this explicit so
 -- future tables must be reviewed before application code can access them.
-REVOKE SELECT, INSERT, UPDATE, DELETE ON `${app_database}`.* FROM '${app_user}'@'%';
+REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON `${app_database}`.* FROM '${app_user}'@'%';
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON `${app_database}`.anonymous_chat_request TO '${app_user}'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE ON `${app_database}`.anonymous_conversation TO '${app_user}'@'%';
