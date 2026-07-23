@@ -972,6 +972,82 @@ class HeartIslandApplicationTest {
     }
 
     @Test
+    void adminWorkflowEnforcesRoleReauthAuditingAndSessionRevocation() throws Exception {
+        String suffix = Long.toUnsignedString(System.nanoTime());
+        String password = "Admin-Flow-Password-123";
+        String ordinaryEmail = "admin-ordinary-" + suffix + "@example.com";
+        String adminEmail = "admin-operator-" + suffix + "@example.com";
+        String superEmail = "admin-super-" + suffix + "@example.com";
+
+        long ordinaryId = registerAndGetId(ordinaryEmail, password, "Ordinary Admin Test");
+        long adminId = registerAndGetId(adminEmail, password, "Admin Operator Test");
+        long superId = registerAndGetId(superEmail, password, "Super Admin Test");
+        grantRoleForTest(adminId, "ADMIN", adminId);
+        grantRoleForTest(superId, "SUPER_ADMIN", superId);
+
+        String ordinaryToken = accessToken(login(ordinaryEmail, password));
+        String adminToken = accessToken(login(adminEmail, password));
+        String superToken = accessToken(login(superEmail, password));
+        assertThat(apiRequest("GET", "/admin/dashboard", null, ordinaryToken, null, null).statusCode()).isEqualTo(403);
+        assertThat(apiRequest("GET", "/admin/users", null, adminToken, null, null).statusCode()).isEqualTo(200);
+
+        HttpResponse<String> wrongReauth = apiRequest("POST", "/auth/reauthenticate",
+                json(Map.of("password", "wrong-password", "operation", "ADMIN_USER_CREATE")), superToken, null, null);
+        assertThat(wrongReauth.statusCode()).isNotEqualTo(200);
+        HttpResponse<String> reauthResponse = apiRequest("POST", "/auth/reauthenticate",
+                json(Map.of("password", password, "operation", "ADMIN_USER_CREATE")), superToken, null, null);
+        assertThat(reauthResponse.statusCode()).withFailMessage(reauthResponse.body()).isEqualTo(200);
+        String createReauth = body(reauthResponse).at("/data/token").asText();
+
+        HttpResponse<String> adminRejected = apiRequestWithReauth("POST", "/admin/users",
+                json(Map.of("email", "rejected-" + suffix + "@example.com", "nickname", "Rejected", "reason", "test")),
+                adminToken, createReauth);
+        assertThat(adminRejected.statusCode()).isEqualTo(403);
+
+        String wrongOperationToken = reauthTokenService.issue(superId, "ADMIN_USER_DISABLE").token();
+        HttpResponse<String> wrongOperation = apiRequestWithReauth("POST", "/admin/users",
+                json(Map.of("email", "wrong-operation-" + suffix + "@example.com", "nickname", "Wrong Operation", "reason", "test")),
+                superToken, wrongOperationToken);
+        assertThat(wrongOperation.statusCode()).isEqualTo(403);
+
+        String createdEmail = "created-admin-" + suffix + "@example.com";
+        HttpResponse<String> created = apiRequestWithReauth("POST", "/admin/users",
+                json(Map.of("email", createdEmail, "nickname", "Created Admin", "reason", "provision access")),
+                superToken, createReauth);
+        assertThat(created.statusCode()).withFailMessage(created.body()).isEqualTo(200);
+        long createdId = jdbcTemplate.queryForObject("SELECT id FROM app_user WHERE email = ?", Long.class, createdEmail);
+        String temporaryPassword = body(created).at("/data/temporaryPassword").asText();
+        assertThat(temporaryPassword).isNotBlank();
+        assertThat(jdbcTemplate.queryForObject("SELECT must_change_password FROM app_user WHERE id = ?", Boolean.class, createdId)).isTrue();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_log WHERE action = 'ADMIN_USER_CREATED' AND resource_id = ?",
+                Integer.class, Long.toString(createdId))).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_log WHERE action = 'ADMIN_USER_CREATED' AND resource_id = ? AND role_snapshot LIKE ?",
+                Integer.class, Long.toString(createdId), "%" + temporaryPassword + "%")).isZero();
+
+        String roleToken = reauthTokenService.issue(superId, "ADMIN_ROLE_GRANT").token();
+        HttpResponse<String> granted = apiRequestWithReauth("PUT", "/admin/users/" + ordinaryId + "/roles/VOLUNTEER",
+                json(Map.of("reason", "grant volunteer moderation role")), superToken, roleToken);
+        assertThat(granted.statusCode()).isEqualTo(204);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM user_role ur JOIN role r ON r.id = ur.role_id WHERE ur.user_id = ? AND r.code = 'VOLUNTEER' AND ur.revoked_at IS NULL",
+                Integer.class, ordinaryId)).isEqualTo(1);
+        String revokeToken = reauthTokenService.issue(superId, "ADMIN_ROLE_REVOKE").token();
+        HttpResponse<String> revoked = apiRequestWithReauth("DELETE", "/admin/users/" + ordinaryId + "/roles/VOLUNTEER",
+                json(Map.of("reason", "remove volunteer moderation role")), superToken, revokeToken);
+        assertThat(revoked.statusCode()).isEqualTo(204);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM user_role ur JOIN role r ON r.id = ur.role_id WHERE ur.user_id = ? AND r.code = 'VOLUNTEER' AND ur.revoked_at IS NULL",
+                Integer.class, ordinaryId)).isZero();
+
+        String createdToken = accessToken(login(createdEmail, temporaryPassword));
+        String disableToken = reauthTokenService.issue(superId, "ADMIN_USER_DISABLE").token();
+        HttpResponse<String> disabled = apiRequestWithReauth("POST", "/admin/users/" + createdId + "/disable",
+                json(Map.of("reason", "remove administrative access")), superToken, disableToken);
+        assertThat(disabled.statusCode()).isEqualTo(204);
+        assertThat(apiRequest("GET", "/users/me", null, createdToken, null, null).statusCode()).isEqualTo(401);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_log WHERE actor_id = ? AND action IN ('ADMIN_ROLE_GRANTED','ADMIN_ROLE_REVOKED','ADMIN_USER_DISABLED')",
+                Integer.class, superId)).isEqualTo(3);
+    }
+
+    @Test
     void communityContentContractEnforcesAnonymousOwnershipImagesTagsAndIdempotentInteractions() throws Exception {
         String suffix = Long.toUnsignedString(System.nanoTime());
         String authorEmail = "community-author-" + suffix + "@example.com";
@@ -1141,6 +1217,27 @@ class HeartIslandApplicationTest {
             request.method(method, HttpRequest.BodyPublishers.noBody());
         }
         return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> apiRequestWithReauth(String method, String path, String requestBody,
+                                                       String accessToken, String reauthToken) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api" + path))
+                .header("Accept", "application/json")
+                .header("Authorization", "Bearer " + accessToken)
+                .header("X-Reauth-Token", reauthToken);
+        if (requestBody != null) {
+            request.header("Content-Type", "application/json").method(method, HttpRequest.BodyPublishers.ofString(requestBody));
+        } else {
+            request.method(method, HttpRequest.BodyPublishers.noBody());
+        }
+        return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private void grantRoleForTest(long userId, String roleCode, long grantedBy) {
+        jdbcTemplate.update("""
+                INSERT INTO user_role (id, user_id, role_id, granted_by, granted_at, created_at)
+                SELECT ?, ?, id, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) FROM role WHERE code = ?
+                """, DefaultIdentifierGenerator.getInstance().nextId(null), userId, grantedBy, roleCode);
     }
 
     private long insertAppointmentTestSlot(long counselorId, LocalDate date, LocalTime start) {

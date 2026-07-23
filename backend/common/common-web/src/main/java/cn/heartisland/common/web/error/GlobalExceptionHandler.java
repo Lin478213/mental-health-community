@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -64,6 +65,12 @@ public class GlobalExceptionHandler {
         HttpStatus status = httpStatusForBusinessCode(code.code());
         log.warn("Business exception: code={}, message={}", code.code(), ex.getMessage());
         return failure(code, status, ex.getMessage());
+    }
+
+    @ExceptionHandler(AuthorizationDeniedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleAuthorizationDenied(AuthorizationDeniedException ex) {
+        log.warn("Method authorization denied: {}", ex.getMessage());
+        return failure(CommonErrorCode.ACCESS_DENIED, HttpStatus.FORBIDDEN, ex.getMessage());
     }
 
     @ExceptionHandler(RateLimitedException.class)

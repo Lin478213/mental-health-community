@@ -6,9 +6,9 @@
 |---|---|
 | 产品名称 | 心岛 |
 | 文档类型 | 后端、通用模块、网关模块开发计划 |
-| 文档版本 | v3.2-development |
+| 文档版本 | v3.3-development |
 | 创建日期 | 2026-07-21 |
-| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A、C-05、C-06、I-02A、C-07、C-08、C-09、C-10、I-01B、U-01、U-02、M-01、M-02、M-03、R-01、I-02B、R-02、S-01、S-02、S-03、N-01 已完成；下一单元为 A-01 |
+| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A、C-05、C-06、I-02A、C-07、C-08、C-09、C-10、I-01B、U-01、U-02、M-01、M-02、M-03、R-01、I-02B、R-02、S-01、S-02、S-03、N-01、A-01 已完成；下一单元为 Q-01 |
 | 关联文档 | `docs/PRD.md`、`docs/design.md`、`docs/apidesign.md`、`docs/database.md` |
 
 ## 2. 计划目标
@@ -176,7 +176,7 @@ docs/
 | S-02 | `counseling` | 已完成 | S-01 | 预约提交、接受、拒绝、取消和并发控制 | `HeartIslandApplicationTest` 18 个真实 MySQL/Redis 用例通过：`Idempotency-Key` 重放、接受/拒绝、槽位释放、24 小时取消限制和双客户端并发抢槽仅一个成功；预约迁移和打包资源断言通过；JDK 21 应用 `verify` 和全仓 `clean verify` 通过；本轮提交 |
 | S-03 | `counseling` | 已完成 | S-02 | 咨询会话、加密消息、记录、结束、评价和回复 | `HeartIslandApplicationTest` 19 个真实 MySQL/Redis 用例通过：咨询时间窗口、会话状态、AES-GCM 消息/记录、客户端消息幂等、参与者隔离、一次评价和一次咨询师回复；咨询专用 STOMP 通道已接入；`HeartIslandPackagingIT` 验证咨询迁移资源；JDK 21 应用 `verify` 和全仓 `clean verify` 通过；本轮提交 |
 | N-01 | `notification` | 已完成 | S-03 | 通知列表、分类、未读、实时推送和断线补拉 | `HeartIslandApplicationTest` 20 个真实 MySQL/Redis 用例通过：通知迁移、事件消费幂等、本人列表/未读/已读/目标隔离；`NotificationOutboxPublisher` 接入通用 Outbox 调度并向 `/user/queue/notifications` 推送；`HeartIslandPackagingIT` 验证通知迁移资源；JDK 21 应用 `verify` 和全仓 `clean verify` 通过；本轮提交 |
-| A-01 | `admin` | 待开始 | N-01 | 审核队列、处置、认证审核、管理员管理和审计查询 | 管理员/超管分级、二次认证、会话撤销和审计失败关闭通过 |
+| A-01 | `admin` | 已完成 | N-01 | 审核队列、处置、认证审核、管理员管理和审计查询 | 管理员/超管分级、二次认证、会话撤销、审计查询和拒绝失败关闭通过 |
 | Q-01 | 全模块验收 | 待开始 | A-01 | 权限、并发、链路、压测、演示数据、恢复和部署文档 | PRD 九个场景及非功能门槛全部通过 |
 
 同一主模块允许拆成多个更小提交。表中后一单元依赖前一单元时，必须等待前一单元测试和 Git 提交完成后再开始。
@@ -207,6 +207,7 @@ docs/
 | S-02 | `counseling` | 已完成 | S-01 | `appointment` 迁移、用户维度 `Idempotency-Key`、活跃槽唯一生成列、预约列表/详情、提交/接受/拒绝/取消状态机；固定槽位锁顺序和 24 小时取消窗口 | `HeartIslandApplicationTest` 18 个真实 MySQL/Redis 用例通过；真实并发同槽仅一条 `PENDING`；`HeartIslandPackagingIT` 验证预约迁移资源；JDK 21 应用 `verify` 和全仓 `clean verify` 通过 | 本轮提交 | S-03 负责咨询会话、消息、记录和评价 |
 | S-03 | `counseling` | 已完成 | S-02 | `ConsultationService`、咨询会话/消息/记录/评价迁移、REST 记录/评价接口、咨询专用 STOMP 通道；会话数据密钥包裹和消息/记录 AES-GCM AAD | `HeartIslandApplicationTest` 19 个真实 MySQL/Redis 用例通过：时间窗口、消息与记录加密、客户端幂等、参与者隔离、一次评价/回复；应用 `verify`、全仓 `clean verify` 和 Docker 配置校验通过 | 本轮开发 | 无；N-01 开始通知与 Outbox 消费 |
 | N-01 | `notification` | 已完成 | S-03 | `NotificationService`、通知和 `event_consumption` 迁移、通知列表/未读/已读/目标接口、Outbox 消费幂等和 `/user/queue/notifications` 实时推送 | `HeartIslandApplicationTest` 20 个真实 MySQL/Redis 用例通过：重复事件只生成一条通知、消费幂等、接收者隔离、未读准确、已读和目标接口；应用 `verify`、全仓 `clean verify`、Docker 配置和 diff 检查通过 | 本轮开发 | 无；A-01 开始管理员后台 |
+| A-01 | `admin` | 已完成 | N-01 | 管理仪表盘、用户查询、志愿者/咨询师申请队列、举报最小上下文与处置、审计/身份解锁查询、超管二次认证、创建管理员临时密码、角色变更与管理员禁用/启用 | `HeartIslandApplicationTest` 21 个真实 MySQL/Redis 用例通过：普通用户后台拒绝、管理员查询、错误密码/错操作二次认证拒绝、临时密码不入审计、角色授予/撤销、禁用后 token 撤销；`HeartIslandPackagingIT` 验证 admin 嵌套 JAR；Method Security 拒绝稳定映射为 403；JDK 21 应用 `verify` 通过 | 本轮开发 | Q-01 进行全模块验收 |
 
 ### 5.6 PRD 后端覆盖矩阵
 
@@ -843,3 +844,4 @@ Redis 不可用时，单体应用切换到有容量上限和过期时间的本�
 | 2026-07-23 | v3.0-development | I-02B 完成：Nginx `/api/ws` → `/ws` Upgrade 代理、严格 Origin 白名单、10 次/分钟 IP 握手限流、长连接超时、关闭代理缓冲和 dev stub 验收；非法/缺失 Origin 403、合法 Origin 上游到达、限流 429、`nginx -t` 通过；下一步进入 R-02 匿名问候与加密会话 | 待提交 |
 | 2026-07-23 | v3.1-development | S-03 完成：咨询会话开始/结束状态机、会话数据密钥包裹、咨询消息和记录 AES-GCM 加密、客户端消息幂等、参与者隔离、咨询专用 STOMP CONNECT/SEND/SUBSCRIBE 鉴权、一次评价和咨询师回复；应用级 19 个真实 MySQL/Redis 用例通过；下一步进入 N-01 | 待提交 |
 | 2026-07-23 | v3.2-development | N-01 完成：通知表和通用事件消费幂等表、允许事件目录、Outbox 消费、重复投递幂等、本人列表/分类/未读/已读/目标接口、`/user/queue/notifications` 推送和断线补拉；应用级 20 个真实 MySQL/Redis 用例通过；下一步进入 A-01 | 待提交 |
+| 2026-07-23 | v3.3-development | A-01 完成：新增 admin 自动配置和管理用例编排，提供仪表盘、用户/申请/举报/审计/解锁查询、举报处置、超管二次认证、管理员创建与一次性临时密码、角色授予/撤销、管理员禁用/启用及会话撤销；补 Method Security 拒绝的稳定 403 映射；应用级 21 个真实 MySQL/Redis 用例和打包测试通过；下一步进入 Q-01 | 待提交 |

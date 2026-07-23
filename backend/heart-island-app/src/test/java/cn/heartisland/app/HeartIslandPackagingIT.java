@@ -34,6 +34,7 @@ class HeartIslandPackagingIT {
             assertThat(appJar.getEntry("BOOT-INF/lib/messaging-0.1.0-SNAPSHOT.jar")).isNotNull();
             assertThat(appJar.getEntry("BOOT-INF/lib/counseling-0.1.0-SNAPSHOT.jar")).isNotNull();
             assertThat(appJar.getEntry("BOOT-INF/lib/notification-0.1.0-SNAPSHOT.jar")).isNotNull();
+            assertThat(appJar.getEntry("BOOT-INF/lib/admin-0.1.0-SNAPSHOT.jar")).isNotNull();
 
             assertThat(nestedJarEntries(appJar, "BOOT-INF/lib/common-persistence-0.1.0-SNAPSHOT.jar")).contains(
                     "META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports",
