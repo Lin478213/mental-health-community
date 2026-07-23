@@ -6,9 +6,9 @@
 |---|---|
 | 产品名称 | 心岛 |
 | 文档类型 | 后端、通用模块、网关模块开发计划 |
-| 文档版本 | v2.9-development |
+| 文档版本 | v3.0-development |
 | 创建日期 | 2026-07-21 |
-| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A、C-05、C-06、I-02A、C-07、C-08、C-09、C-10、I-01B、U-01、U-02、M-01、M-02、M-03、R-01 已完成；下一单元为 I-02B |
+| 当前状态 | 开发中；B-01、C-01、C-02、C-02R、C-03、C-03R、C-04、I-01A、C-05、C-06、I-02A、C-07、C-08、C-09、C-10、I-01B、U-01、U-02、M-01、M-02、M-03、R-01、I-02B 已完成；下一单元为 R-02 |
 | 关联文档 | `docs/PRD.md`、`docs/design.md`、`docs/apidesign.md`、`docs/database.md` |
 
 ## 2. 计划目标
@@ -170,8 +170,8 @@ docs/
 | M-02 | `moderation` | 已完成 | M-01 | 规则检测、隔离、举报、审核、禁言、封禁、危机事件 | 规则命中自动隔离/危机事件、举报合并、审核状态机、志愿者权限、禁言时长、封禁 token 撤销和危机备注通过；真实 MySQL/HTTP 应用测试 14 个通过 |
 | M-03 | `moderation` | 已完成 | M-02 | 匿名关联、解锁申请、超管审批、一次性查看 | 管理员申请绑定危机事件、超管二次认证批准、10 分钟一次性授权、成功/失败/重复查看全量记录通过；真实 MySQL/HTTP 应用测试 14 个通过 |
 | R-01 | `messaging` | 已完成 | M-03 | 私信请求、会话、消息、已读、屏蔽和举报 | 请求门禁关闭；接受前限发；非参与者无法访问或订阅；REST/真实 MySQL 验收通过，实时通道接入归 I-02B |
-| I-02B | `gateway` | 进行中 | R-01 | WebSocket 代理、Origin 白名单、握手限流和长连接配置 | 经 Nginx 完成 CONNECT/SEND/SUBSCRIBE、心跳和断线重连 |
-| R-02 | `messaging` | 待开始 | I-02B | 匿名问候、别名、加密消息、退出和到期清理 | 身份不外露，消息幂等，30 天清理任务幂等 |
+| I-02B | `gateway` | 已完成 | R-01 | WebSocket 代理、Origin 白名单、握手限流和长连接配置 | `/api/ws` → `/ws` Upgrade 代理、Origin 拒绝、10 次/分钟 IP 握手限流、关闭缓冲和 1 小时长连接超时已通过容器验收；STOMP CONNECT/SEND/SUBSCRIBE 业务鉴权归消息模块 |
+| R-02 | `messaging` | 进行中 | I-02B | 匿名问候、别名、加密消息、退出和到期清理 | 身份不外露，消息幂等，30 天清理任务幂等 |
 | S-01 | `counseling` | 待开始 | R-02 | 咨询师认证、补材料、主页、排班、单日调整和时间槽 | 重审规则、材料权限、60 天生成和调整幂等通过 |
 | S-02 | `counseling` | 待开始 | S-01 | 预约提交、接受、拒绝、取消和并发控制 | 真实 MySQL 行锁下同槽仅一个成功，24 小时规则通过 |
 | S-03 | `counseling` | 待开始 | S-02 | 咨询会话、加密消息、记录、结束、评价和回复 | 仅双方访问，一次评价/回复，管理员无正文接口 |
@@ -201,6 +201,7 @@ docs/
 | I-02A | `gateway/nginx.conf`（events/http + include conf.d）、`gateway/conf.d/heart-island.conf`（upstream + `limit_req_zone` login 20r/m/refresh 10r/m + `limit_req_status 429` + `log_format heart_island_minimal` 不记 query/Cookie/Authorization/正文 + 五个安全头 + 静态前端 + `/api/` 反向代理 + `/api/auth/login` 与 `/api/auth/refresh` 精确匹配限流 location + `/api/files/images` `client_max_body_size 96m` + `/nginx-health` 自检）、`gateway/snippets/heart-island-proxy.conf`（Host/X-Real-IP/X-Forwarded-For/X-Forwarded-Proto/traceparent/tracestate 透传 + `proxy_pass_header X-Trace-Id` + HTTP 1.1 keepalive + 默认超时）、`gateway/html/index.html` 占位首页、`gateway/stub/nginx.conf` dev-only backend-stub 模拟 backend 回 200 + 固定 `X-Trace-Id` + `/api/echo-traceparent` 回显 `traceparent`；`docker-compose.yml` 加 `nginx` + `backend-stub` service；`gateway/README.md` 说明启动、验收命令与 C-10 时把 stub 换成真实 backend 的步骤 | docker compose 启动后 nginx 健康；`nginx -t` 输出 `syntax is ok / test is successful`；curl 根路径 200 且含全部五个安全头；`/api/...` 反向代理到 backend-stub 返回 `backend-stub-ok` 与响应头 `X-Trace-Id`；客户端 `traceparent` 经网关透传在响应体出现 `received-traceparent=00-...`；上传 >96 MB 返回 `413 Request Entity Too Large`；`/api/auth/login` 30 次 burst 测试中 22 次返回 `429`；access_log 仅记 `$remote_addr ... method uri status bytes rt=uct=trace_id=` 不含 query/Cookie/Authorization/正文 | 本轮提交 | WebSocket 转发 `/api/ws` → `/ws`、Origin 白名单、握手限流、心跳与长连接配置归 I-02B；真实 backend 镜像归 C-10/Q-01，到时把 upstream 从 `backend-stub:8080` 改为 `heart-island-app:8080` 并从 `docker-compose.yml` 删除 `backend-stub` service |
 
 | R-01 | `messaging` | 已完成 | M-03 | `MessagingService`、`MessagingConfiguration`、私信请求/会话/参与者/消息/屏蔽/举报迁移、REST 请求与历史接口 | 应用级真实 MySQL/HTTP 测试 15 个通过：接受前无会话、接受后建会话、非参与者 403、消息序号与 `clientMessageId` 幂等、已读水位、屏蔽门禁、举报幂等；消息正文写入边界保留给后续 STOMP/I-02B |
+| I-02B | `gateway` | 已完成 | R-01 | Nginx `/api/ws` WebSocket 入口、上游 `/ws` 转发、Origin map、握手限流、Upgrade/Connection 透传、缓冲关闭和长连接超时 | Docker Nginx `nginx -t` 通过；缺失/非法 Origin 返回 403；合法 Origin 到达 stub `/ws`；同 IP 第 3 次握手返回 429；真实 backend 接入后由后端返回 101 和执行 STOMP 鉴权 |
 
 ### 5.6 PRD 后端覆盖矩阵
 
@@ -834,3 +835,4 @@ Redis 不可用时，单体应用切换到有容量上限和过期时间的本�
 | 2026-07-23 | v2.7-development | M-02 完成：规则命中自动隔离、审核案件、举报合并、审核动作、志愿者禁言时长约束、管理员封禁与 token/刷新会话撤销、危机事件和不可变备注；真实 MySQL/HTTP 应用测试 14 个通过 | `3bdb925` |
 | 2026-07-23 | v2.8-development | M-03 完成：管理员匿名身份解锁申请、危机事件范围校验、超管二次认证批准、10 分钟一次性授权、AES-GCM AAD 解密、过期/重复/失败查看记录和审计；真实 MySQL/HTTP 应用测试 14 个通过 | `0a0bf86` |
 | 2026-07-23 | v2.9-development | R-01 完成：普通私信请求状态机、接受后会话、参与者隔离、消息序号与客户端 ID 幂等、已读水位、屏蔽关闭会话、消息举报幂等；新增 messaging AutoConfiguration、REST 请求/历史/已读/屏蔽/举报接口和 `20260723150000` 迁移；真实 MySQL/Redis 应用测试 15 个通过；下一步进入 I-02B WebSocket 网关 | 待提交 |
+| 2026-07-23 | v3.0-development | I-02B 完成：Nginx `/api/ws` → `/ws` Upgrade 代理、严格 Origin 白名单、10 次/分钟 IP 握手限流、长连接超时、关闭代理缓冲和 dev stub 验收；非法/缺失 Origin 403、合法 Origin 上游到达、限流 429、`nginx -t` 通过；下一步进入 R-02 匿名问候与加密会话 | 待提交 |

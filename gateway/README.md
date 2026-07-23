@@ -1,6 +1,6 @@
 # 心岛网关（I-02A）
 
-本目录承载心岛第一版本地部署入口 Nginx 的配置。I-02A 范围（plan §5.4）：HTTP/API 代理、粗限流、Trace 透传、安全头。WebSocket 转发、Origin 白名单、握手限流、心跳与长连接配置归 I-02B。
+本目录承载心岛第一版本地部署入口 Nginx 的配置。I-02A/I-02B 覆盖 HTTP/API 与 WebSocket 代理、粗限流、Trace 透传、安全头、Origin 白名单和长连接参数。
 
 ## 目录结构
 
@@ -40,12 +40,13 @@ docker compose ps          # mysql、redis、nginx、backend-stub 应都为 heal
 | 登录 IP 粗限流触发 `429` | 在 60 秒内连续向 `/api/auth/login` 发送 30+ 次请求，第 21+ 次开始返回 `429 Too Many Requests` |
 | 安全头出现在响应 | `curl -i http://localhost:8080/` 检查响应头含 `Content-Security-Policy`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: strict-origin-when-cross-origin`、`Permissions-Policy` |
 | 访问日志不记录 query/Cookie/Authorization/正文 | `docker compose exec nginx cat /var/log/nginx/access.log` 行格式只含 `$remote_addr ... request_method $uri ...`，无查询串、Cookie、Auth、body |
+| WebSocket 缺失/未登记 Origin 拒绝 | `curl -i -H 'Upgrade: websocket' -H 'Connection: Upgrade' -H 'Origin: https://not-allowed.example' http://localhost:8080/api/ws` 返回 `403` |
+| WebSocket 合法 Origin 进入上游 | `curl -i -H 'Upgrade: websocket' -H 'Connection: Upgrade' -H 'Origin: http://localhost:5173' http://localhost:8080/api/ws`；dev stub 返回 `200` 也可用于确认入口命中，真实 backend 接入后应返回 `101` |
+| WebSocket 代理配置 | `docker compose exec nginx nginx -T` 检查 `/api/ws`、`proxy_set_header Upgrade`、`proxy_set_header Connection`、`proxy_buffering off`、`proxy_read_timeout 1h` |
 
-## I-02A 不做（plan §8.3 + §8.4 WebSocket 项）
+## 业务边界（plan §8.3）
 
-- WebSocket 转发 `/api/ws` → backend `/ws`（归 I-02B）
-- Origin 白名单与握手级限流（归 I-02B）
-- 心跳/长连接超时配置（归 I-02B）
+- WebSocket 转发 `/api/ws` → backend `/ws`，握手 Origin 白名单、IP 限流、心跳/长连接超时已由 I-02B 配置
 - 业务鉴权（仅在 nginx 做 IP 级粗限流；角色、所有权、状态机校验由 backend 完成）
 - 直接公开本地存储目录（资质材料不公开，公开头像/帖子图片的受控下载仍由 backend 在 `/api/files/...` 提供）
 

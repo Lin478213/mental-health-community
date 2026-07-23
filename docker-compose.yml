@@ -1,8 +1,9 @@
-# 心岛本地开发基础设施编排（I-01A + I-01B + I-02A 范围）
+# 心岛本地开发基础设施编排（I-01A + I-01B + I-02A + I-02B 范围）
 # I-01A 编排 MySQL、Redis 与存储卷；
 # I-01B 增加独立迁移账号、受限运行账号、Docker Secret 与一次性 Flyway 容器；
-# I-02A 新增 nginx 网关 + backend-stub 用于验证 HTTP/API 代理、粗限流、Trace 透传、安全头（plan §5.4 I-02A 验收点）。
-# 后端真实镜像与构建归 C-10 / Q-01；WebSocket 转发归 I-02B。
+# I-02A 新增 nginx 网关 + backend-stub 用于验证 HTTP/API 代理、粗限流、Trace 透传、安全头；
+# I-02B 增加 /api/ws WebSocket Upgrade 代理、Origin 白名单、握手限流和长连接参数。
+# 后端真实镜像与构建归 C-10 / Q-01。
 # 启动后 docker compose ps 应显示 mysql、redis 两个服务都 healthy，nginx 健康；执行一次性 db-migrate 完成迁移与运行账号授权。
 
 name: heart-island-dev
@@ -133,8 +134,7 @@ services:
       - heart-island-net
     # 不暴露 host 端口；只在 compose 网络内可达，避免与本地 mvnw 跑的 backend 端口冲突。
 
-  # 心岛网关 Nginx（plan §8 + I-02A 范围：HTTP/API 代理、粗限流、Trace 透传、安全头）。
-  # WebSocket 转发与握手 Origin 白名单/限流/心跳归 I-02B 实装。
+  # 心岛网关 Nginx（plan §8：HTTP/API + WebSocket 代理、粗限流、Trace 透传、安全头）。
   nginx:
     image: nginx:${NGINX_VERSION:-1.27-alpine}
     container_name: heart-island-nginx
