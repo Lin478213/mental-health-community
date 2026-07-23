@@ -7,7 +7,7 @@ I-01A 范围提供开发用 MySQL、Redis、存储卷和健康检查；I-01B 在
 |---|---|---|
 | MySQL / Redis / 存储卷 / 健康检查 | I-01A（本轮） | `docker-compose.yml` 与 `docker/mysql`、`docker/redis` |
 | 独立迁移账号 / 受限运行账号 / Secret / 一次性迁移容器 | I-01B（本轮） | `docker/mysql/init/*.sh` 首启建账号，`db-migrate` 一次性容器执行 Flyway 与权限回调 |
-| Nginx 网关（HTTP/WebSocket 代理、安全头、握手限流） | I-02A / I-02B | 将在仓库根新增 `gateway/` 目录 |
+| Nginx 网关（HTTP/WebSocket 代理、安全头、握手限流） | I-02A / I-02B | 根目录 `gateway/` 已提供 HTTP 与 WebSocket 代理 |
 | 后端镜像构建与编排 | Q-01 | 多阶段 Java 21 镜像、非 root 应用进程、持久文件卷、迁移成功后启动 |
 
 ## 镜像版本与 Testcontainers 对齐
@@ -23,6 +23,12 @@ cp .env.example .env       # 填入或保留默认；.env 不得提交
 docker compose up --build -d
 docker compose ps           # mysql、redis、nginx healthy；db-migrate exited (0)；heart-island-app running
 Invoke-WebRequest http://localhost:8080/api/actuator/health
+```
+
+镜像构建使用 BuildKit 的 Maven 缓存挂载；首次构建仍需要访问 Maven 仓库，后续构建会复用依赖缓存。构建完成后可检查镜像内的最新应用 JAR、入口脚本和非 root 运行用户：
+
+```powershell
+.\docker\q01\verify-image.ps1
 ```
 
 I-01A 已存在的数据卷不会重新执行 MySQL 首启账号脚本。启动链为 `mysql`/`redis` 健康检查、一次性 `db-migrate`、`heart-island-app`、`nginx`。需要全新环境时，应先完成备份，再在明确确认后执行 `docker compose down -v`。

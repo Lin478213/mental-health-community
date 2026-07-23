@@ -29,6 +29,10 @@
 
 WebSocket 实测受 Nginx `10 次/分钟/IP` 握手限流影响，实际保持数小于请求数是预期行为，不代表后端连接容量上限。正式连接容量压测必须在隔离环境调整握手限流，并记录调整值。
 
+## Runtime image evidence
+
+The Q-01 application was rebuilt from the repository Dockerfile and deployed through Compose. The verified image digest was `sha256:e19847b9b6cbea2120693f84abb2236c7b7e2dc00202000aface4f7a0b132feb`; `docker/q01/verify-image.ps1` confirmed the packaged security and messaging classes, executable entrypoint, and non-root runtime user. The real gateway smoke test passed against this image after deployment.
+
 ## 重复执行
 
 ```powershell

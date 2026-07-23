@@ -8,7 +8,10 @@ COPY .mvn .mvn
 COPY mvnw mvnw.cmd pom.xml ./
 COPY backend backend
 
-RUN chmod +x mvnw \
+# Keep the Maven repository in a BuildKit cache so repeat builds do not redownload
+# the dependency graph while preserving a clean, network-reproducible image build.
+RUN --mount=type=cache,target=/root/.m2 \
+    chmod +x mvnw \
     && ./mvnw -pl backend/heart-island-app -am -DskipTests package
 
 FROM ${JAVA_RUNTIME_IMAGE}
