@@ -25,8 +25,9 @@ public class CommunityConfiguration {
     CommunityService communityService(JdbcTemplate jdbc, LongSupplier communityIdGenerator,
                                       EnvelopeCryptoService crypto, StoredFileService storedFiles,
                                       CommonSecurityProperties securityProperties,
-                                      TransactionalAuditService auditService, TraceContextView traceContext) {
-        return new CommunityService(jdbc, communityIdGenerator, crypto, storedFiles, securityProperties, auditService, traceContext);
+                                      TransactionalAuditService auditService, TraceContextView traceContext,
+                                      org.springframework.context.ApplicationEventPublisher events) {
+        return new CommunityService(jdbc, communityIdGenerator, crypto, storedFiles, securityProperties, auditService, traceContext, events);
     }
 
     @Bean

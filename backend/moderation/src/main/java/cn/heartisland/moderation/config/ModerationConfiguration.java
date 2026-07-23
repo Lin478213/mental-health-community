@@ -1,0 +1,33 @@
+package cn.heartisland.moderation.config;
+
+import cn.heartisland.common.log.audit.TransactionalAuditService;
+import cn.heartisland.common.core.trace.TraceContextView;
+import cn.heartisland.moderation.service.ModerationService;
+import cn.heartisland.moderation.web.ModerationController;
+import cn.heartisland.user.session.RefreshSessionService;
+import com.baomidou.mybatisplus.core.incrementer.DefaultIdentifierGenerator;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.util.function.LongSupplier;
+
+@AutoConfiguration
+public class ModerationConfiguration {
+    @Bean
+    LongSupplier moderationIdGenerator() {
+        return () -> DefaultIdentifierGenerator.getInstance().nextId(null);
+    }
+
+    @Bean
+    ModerationService moderationService(JdbcTemplate jdbc, LongSupplier moderationIdGenerator,
+                                        TransactionalAuditService audit, TraceContextView traceContext,
+                                        RefreshSessionService sessions) {
+        return new ModerationService(jdbc, moderationIdGenerator, audit, traceContext, sessions);
+    }
+
+    @Bean
+    ModerationController moderationController(ModerationService moderation, TraceContextView traceContext) {
+        return new ModerationController(moderation, traceContext);
+    }
+}

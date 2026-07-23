@@ -31,6 +31,7 @@
         <module>backend/common/common-scheduling</module>
         <module>backend/user</module>
         <module>backend/community</module>
+        <module>backend/moderation</module>
     </modules>
 
     <!--

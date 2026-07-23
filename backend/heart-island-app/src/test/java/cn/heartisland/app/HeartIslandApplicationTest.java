@@ -259,7 +259,8 @@ class HeartIslandApplicationTest {
                 "20260722170000",
                 "20260723100000",
                 "20260723110000",
-                "20260723120000"
+                "20260723120000",
+                "20260723130000"
         );
 
         var outboxColumns = jdbcTemplate.queryForList(
@@ -534,6 +535,58 @@ class HeartIslandApplicationTest {
         assertThat(deleted.statusCode()).isEqualTo(204);
         assertThat(jdbcTemplate.queryForObject("SELECT visibility FROM post WHERE id = ?", String.class, postId)).isEqualTo("DELETED");
         assertThat(apiRequest("GET", "/posts/" + postId, null, authorToken, null, null).statusCode()).isNotEqualTo(200);
+    }
+
+    @Test
+    void moderationContractDetectsIsolatesEscalatesAndRevokesBannedUserSessions() throws Exception {
+        String suffix = Long.toUnsignedString(System.nanoTime());
+        String adminEmail = "moderation-admin-" + suffix + "@example.com";
+        String targetEmail = "moderation-target-" + suffix + "@example.com";
+        String password = "Moderation-Flow-Password-123";
+        long adminId = registerAndGetId(adminEmail, password, "Moderation Admin");
+        long targetId = registerAndGetId(targetEmail, password, "Moderation Target");
+        jdbcTemplate.update("""
+                INSERT INTO user_role (id, user_id, role_id, granted_by, granted_at, created_at)
+                SELECT ?, ?, id, NULL, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) FROM role WHERE code = 'ADMIN'
+                """, DefaultIdentifierGenerator.getInstance().nextId(null), adminId);
+        String adminToken = accessToken(login(adminEmail, password));
+        String targetToken = accessToken(login(targetEmail, password));
+        jdbcTemplate.update("""
+                INSERT INTO detection_rule (id, rule_type, pattern, risk_level, action, enabled, priority, created_at, updated_at)
+                VALUES (?, 'TEST', ?, 'CRISIS', 'CRISIS', 1, 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+                """, DefaultIdentifierGenerator.getInstance().nextId(null), "moderation-risk-" + suffix);
+
+        String postRequest = objectMapper.writeValueAsString(Map.of(
+                "content", "This moderation-risk-" + suffix + " post must be isolated.",
+                "anonymous", false,
+                "topics", java.util.List.of(),
+                "emotionTags", java.util.List.of(),
+                "imageFileIds", java.util.List.of()
+        ));
+        HttpResponse<String> created = apiRequest("POST", "/posts", postRequest, targetToken, null, null);
+        assertThat(created.statusCode()).isEqualTo(200);
+        long postId = body(created).at("/data/id").asLong();
+        assertThat(jdbcTemplate.queryForObject("SELECT visibility FROM post WHERE id = ?", String.class, postId)).isEqualTo("ISOLATED");
+        assertThat(jdbcTemplate.queryForObject("SELECT moderation_status FROM post WHERE id = ?", String.class, postId)).isEqualTo("CRISIS");
+        long caseId = jdbcTemplate.queryForObject("SELECT id FROM moderation_case WHERE resource_type = 'POST' AND resource_id = ?", Long.class, postId);
+        long crisisId = jdbcTemplate.queryForObject("SELECT id FROM crisis_event WHERE source_type = 'POST' AND source_id = ?", Long.class, postId);
+        assertThat(apiRequest("GET", "/posts", null, targetToken, null, null).body()).doesNotContain(Long.toString(postId));
+        assertThat(apiRequest("GET", "/moderation/queue", null, adminToken, null, null).statusCode()).isEqualTo(200);
+        HttpResponse<String> crisis = apiRequest("POST", "/moderation/items/" + caseId + "/actions",
+                objectMapper.writeValueAsString(Map.of("action", "CRISIS", "reason", "requires crisis assessment")), adminToken, null, null);
+        assertThat(crisis.statusCode()).withFailMessage(crisis.body()).isEqualTo(200);
+        HttpResponse<String> note = apiRequest("POST", "/crisis-events/" + crisisId + "/notes",
+                objectMapper.writeValueAsString(Map.of("content", "Assessment started.", "escalate", true)), adminToken, null, null);
+        assertThat(note.statusCode()).withFailMessage(note.body()).isEqualTo(200);
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM crisis_event WHERE id = ?", String.class, crisisId)).isEqualTo("ESCALATED");
+
+        HttpResponse<String> banned = apiRequest("POST", "/moderation/users/" + targetId + "/ban",
+                objectMapper.writeValueAsString(Map.of("reason", "repeated high-risk violations")), adminToken, null, null);
+        assertThat(banned.statusCode()).isEqualTo(204);
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM app_user WHERE id = ?", String.class, targetId)).isEqualTo("BANNED");
+        assertThat(apiRequest("GET", "/users/me", null, targetToken, null, null).statusCode()).isEqualTo(401);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_log WHERE actor_id = ? AND action = 'USER_BANNED' AND resource_id = ?",
+                Integer.class, adminId, Long.toString(targetId))).isEqualTo(1);
     }
 
     private HttpResponse<String> login(String email, String password) throws Exception {

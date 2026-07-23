@@ -2,6 +2,7 @@ package cn.heartisland.community.service;
 
 import cn.heartisland.common.core.trace.TraceContextView;
 import cn.heartisland.common.core.trace.TraceId;
+import cn.heartisland.common.core.event.ContentCreatedEvent;
 import cn.heartisland.common.crypto.envelope.Aad;
 import cn.heartisland.common.crypto.envelope.EnvelopeCryptoService;
 import cn.heartisland.common.file.model.FilePurpose;
@@ -18,6 +19,7 @@ import cn.heartisland.community.model.CommunityPost;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.context.ApplicationEventPublisher;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -42,11 +44,12 @@ public class CommunityService {
     private final CommonSecurityProperties securityProperties;
     private final TransactionalAuditService auditService;
     private final TraceContextView traceContext;
+    private final ApplicationEventPublisher events;
 
     public CommunityService(JdbcTemplate jdbc, LongSupplier idGenerator, EnvelopeCryptoService crypto,
                             StoredFileService storedFiles,
                             CommonSecurityProperties securityProperties, TransactionalAuditService auditService,
-                            TraceContextView traceContext) {
+                            TraceContextView traceContext, ApplicationEventPublisher events) {
         this.jdbc = jdbc;
         this.idGenerator = idGenerator;
         this.crypto = crypto;
@@ -54,6 +57,7 @@ public class CommunityService {
         this.securityProperties = securityProperties;
         this.auditService = auditService;
         this.traceContext = traceContext;
+        this.events = events;
     }
 
     @Transactional
@@ -87,6 +91,7 @@ public class CommunityService {
         addImages(postId, activeImages, now);
         addEmotions(postId, emotions, now);
         writeAudit(anonymous ? null : userId, roles, "POST_CREATED", "POST", postId);
+        events.publishEvent(new ContentCreatedEvent("POST", postId, userId, normalizedContent));
         return findPost(postId);
     }
 
@@ -150,6 +155,7 @@ public class CommunityService {
                     """, idGenerator.getAsLong(), id, lookupToken(userId), encryptedOwner(id, "COMMENT", userId), now, traceId);
         }
         jdbc.update("UPDATE post SET comment_count = comment_count + 1 WHERE id = ?", postId);
+        events.publishEvent(new ContentCreatedEvent("COMMENT", id, userId, value));
         return new CommunityComment(id, postId, anonymous ? null : userId, value, anonymous, now);
     }
 
