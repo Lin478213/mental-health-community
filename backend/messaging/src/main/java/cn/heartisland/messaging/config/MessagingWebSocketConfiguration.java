@@ -4,6 +4,7 @@ import cn.heartisland.common.security.auth.AuthenticatedUser;
 import cn.heartisland.common.security.auth.TokenVersionResolver;
 import cn.heartisland.common.security.token.AccessClaims;
 import cn.heartisland.common.security.token.AccessTokenService;
+import cn.heartisland.common.web.config.CommonWebProperties;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
@@ -39,15 +40,19 @@ public class MessagingWebSocketConfiguration implements WebSocketMessageBrokerCo
 
     private final AccessTokenService tokens;
     private final TokenVersionResolver versions;
+    private final CommonWebProperties webProperties;
 
-    public MessagingWebSocketConfiguration(AccessTokenService tokens, TokenVersionResolver versions) {
+    public MessagingWebSocketConfiguration(AccessTokenService tokens, TokenVersionResolver versions,
+                                           CommonWebProperties webProperties) {
         this.tokens = tokens;
         this.versions = versions;
+        this.webProperties = webProperties;
     }
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
-        registry.addEndpoint("/ws").setAllowedOriginPatterns("http://localhost:5173");
+        registry.addEndpoint("/ws").setAllowedOriginPatterns(
+                webProperties.getAllowedOrigins().toArray(String[]::new));
     }
 
     @Override
