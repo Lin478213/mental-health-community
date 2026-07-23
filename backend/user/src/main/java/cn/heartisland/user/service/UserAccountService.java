@@ -57,6 +57,10 @@ public class UserAccountService {
         if (!passwordHasher.matches(rawPassword, account.passwordHash())) {
             throw new UserException(UserErrorCode.INVALID_CREDENTIALS, "password mismatch");
         }
+        return issueAccess(account);
+    }
+
+    public AuthenticationResult issueAccess(UserAccount account) {
         var issued = accessTokens.issue(account.id(), account.roles(), account.tokenVersion());
         return new AuthenticationResult(account, issued.token(), issued.expiresIn());
     }

@@ -37,10 +37,10 @@ class RefreshSessionServiceTest {
         when(users.findById(42L)).thenReturn(Optional.of(activeUser()));
         when(tokens.issue("family", "device")).thenReturn(issued);
 
-        IssuedRefreshToken result = new RefreshSessionService(sessions, users, tokens, () -> 11L)
+        RotatedRefreshToken result = new RefreshSessionService(sessions, users, tokens, () -> 11L)
                 .rotate("old-token");
 
-        assertThat(result.token()).isEqualTo("new-token");
+        assertThat(result.token().token()).isEqualTo("new-token");
         verify(sessions).insert(new RefreshSession(11L, 42L, "new-hash", "family", "device", future, null, null));
         verify(sessions).revokeAndReplace(org.mockito.ArgumentMatchers.eq(10L),
                 org.mockito.ArgumentMatchers.eq(11L), org.mockito.ArgumentMatchers.any());

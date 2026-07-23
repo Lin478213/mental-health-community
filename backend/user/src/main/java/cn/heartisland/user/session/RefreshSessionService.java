@@ -32,7 +32,7 @@ public class RefreshSessionService {
     }
 
     @Transactional(noRollbackFor = UserException.class)
-    public IssuedRefreshToken rotate(String rawToken) {
+    public RotatedRefreshToken rotate(String rawToken) {
         RefreshSession current = sessions.findByTokenHashForUpdate(tokens.hash(rawToken))
                 .orElseThrow(() -> new UserException(AuthErrorCode.TOKEN_INVALID, "unknown refresh token"));
         Instant now = Instant.now();
@@ -50,7 +50,7 @@ public class RefreshSessionService {
         RefreshSession replacementRow = sessions.findByTokenHashForUpdate(tokens.hash(replacement.token()))
                 .orElseThrow(() -> new IllegalStateException("replacement session not found"));
         sessions.revokeAndReplace(current.id(), replacementRow.id(), now);
-        return replacement;
+        return new RotatedRefreshToken(user, replacement);
     }
 
     @Transactional

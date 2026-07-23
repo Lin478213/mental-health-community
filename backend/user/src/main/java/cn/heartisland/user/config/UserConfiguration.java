@@ -10,6 +10,7 @@ import cn.heartisland.user.service.UserAccountService;
 import cn.heartisland.user.session.JdbcRefreshSessionRepository;
 import cn.heartisland.user.session.RefreshSessionRepository;
 import cn.heartisland.user.session.RefreshSessionService;
+import cn.heartisland.user.web.AuthController;
 import com.baomidou.mybatisplus.core.incrementer.DefaultIdentifierGenerator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -53,5 +54,12 @@ public class UserConfiguration {
                                                 cn.heartisland.common.security.token.RefreshTokenService tokens,
                                                 LongSupplier userIdGenerator) {
         return new RefreshSessionService(sessions, users, tokens, userIdGenerator);
+    }
+
+    @Bean
+    AuthController authController(UserAccountService accounts, RefreshSessionService sessions,
+                                  TraceContextView traceContext,
+                                  cn.heartisland.common.web.config.CommonWebProperties webProperties) {
+        return new AuthController(accounts, sessions, traceContext, webProperties);
     }
 }
