@@ -1,7 +1,7 @@
 package cn.heartisland.user.repository;
 
-import cn.heartisland.user.model.VolunteerApplication;
-import cn.heartisland.user.model.VolunteerApplicationStatus;
+import cn.heartisland.user.entity.VolunteerApplication;
+import cn.heartisland.user.entity.VolunteerApplicationStatus;
 
 import java.util.Optional;
 

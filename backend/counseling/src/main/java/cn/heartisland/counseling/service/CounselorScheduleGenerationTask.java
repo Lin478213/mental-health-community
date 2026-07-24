@@ -1,7 +1,7 @@
 package cn.heartisland.counseling.service;
 
-import cn.heartisland.common.scheduling.model.TaskRunContext;
-import cn.heartisland.common.scheduling.model.TaskRunResult;
+import cn.heartisland.common.scheduling.entity.TaskRunContext;
+import cn.heartisland.common.scheduling.entity.TaskRunResult;
 import cn.heartisland.common.scheduling.service.ScheduledTask;
 
 public class CounselorScheduleGenerationTask implements ScheduledTask {

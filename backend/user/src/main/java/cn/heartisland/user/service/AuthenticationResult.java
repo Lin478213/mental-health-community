@@ -1,6 +1,6 @@
 package cn.heartisland.user.service;
 
-import cn.heartisland.user.model.UserAccount;
+import cn.heartisland.user.entity.UserAccount;
 
 import java.time.Duration;
 

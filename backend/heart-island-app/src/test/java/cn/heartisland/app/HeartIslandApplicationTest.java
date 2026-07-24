@@ -2,8 +2,8 @@ package cn.heartisland.app;
 
 import cn.heartisland.common.crypto.envelope.Aad;
 import cn.heartisland.common.crypto.envelope.EnvelopeCryptoService;
-import cn.heartisland.common.file.model.FilePurpose;
-import cn.heartisland.common.file.model.FileUploadRequest;
+import cn.heartisland.common.file.entity.FilePurpose;
+import cn.heartisland.common.file.entity.FileUploadRequest;
 import cn.heartisland.common.file.service.StoredFileService;
 import cn.heartisland.common.redis.lock.DistributedLock;
 import cn.heartisland.common.redis.ratelimit.RateLimitReason;

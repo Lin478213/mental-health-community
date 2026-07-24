@@ -1,13 +1,13 @@
 package cn.heartisland.admin.config;
 
 import cn.heartisland.admin.service.AdminService;
-import cn.heartisland.admin.web.AdminController;
+import cn.heartisland.admin.controller.AdminController;
 import cn.heartisland.common.core.trace.TraceContextView;
 import cn.heartisland.common.log.audit.TransactionalAuditService;
 import cn.heartisland.common.security.password.PasswordHasher;
 import cn.heartisland.common.security.token.ReauthTokenService;
 import cn.heartisland.user.repository.UserRepository;
-import cn.heartisland.user.session.RefreshSessionService;
+import cn.heartisland.user.service.RefreshSessionService;
 import com.baomidou.mybatisplus.core.incrementer.DefaultIdentifierGenerator;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.context.annotation.Bean;

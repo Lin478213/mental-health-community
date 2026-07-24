@@ -1,8 +1,8 @@
 package cn.heartisland.common.scheduling;
 
-import cn.heartisland.common.scheduling.model.CleanupResult;
-import cn.heartisland.common.scheduling.model.TaskRunContext;
-import cn.heartisland.common.scheduling.model.TaskTriggerType;
+import cn.heartisland.common.scheduling.entity.CleanupResult;
+import cn.heartisland.common.scheduling.entity.TaskRunContext;
+import cn.heartisland.common.scheduling.entity.TaskTriggerType;
 import cn.heartisland.common.scheduling.service.CleanupTask;
 import cn.heartisland.common.scheduling.service.CleanupTaskRunner;
 import org.junit.jupiter.api.Test;

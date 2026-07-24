@@ -2,8 +2,8 @@ package cn.heartisland.common.scheduling.outbox;
 
 import cn.heartisland.common.persistence.outbox.OutboxDispatcher;
 import cn.heartisland.common.scheduling.config.CommonSchedulingProperties;
-import cn.heartisland.common.scheduling.model.TaskRunContext;
-import cn.heartisland.common.scheduling.model.TaskTriggerType;
+import cn.heartisland.common.scheduling.entity.TaskRunContext;
+import cn.heartisland.common.scheduling.entity.TaskTriggerType;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;

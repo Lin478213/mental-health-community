@@ -6,8 +6,8 @@ import cn.heartisland.common.persistence.outbox.OutboxEventRow;
 import cn.heartisland.common.persistence.outbox.OutboxEventStatus;
 import cn.heartisland.common.scheduling.SchedulingErrorCode;
 import cn.heartisland.common.scheduling.config.CommonSchedulingProperties;
-import cn.heartisland.common.scheduling.model.TaskRunContext;
-import cn.heartisland.common.scheduling.model.TaskTriggerType;
+import cn.heartisland.common.scheduling.entity.TaskRunContext;
+import cn.heartisland.common.scheduling.entity.TaskTriggerType;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;

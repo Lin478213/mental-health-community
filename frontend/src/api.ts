@@ -74,6 +74,23 @@ interface Envelope {
   traceId?: string
 }
 
+type RecordValue = Record<string, unknown>
+
+interface ModerationActionInput {
+  action: string
+  reason: string
+}
+
+interface CrisisNoteInput {
+  content: string
+  escalate: boolean
+}
+
+interface ApplicationReviewInput {
+  action: string
+  reviewNote: string
+}
+
 function isEnvelope(value: unknown): value is Envelope {
   return typeof value === 'object' && value !== null && 'code' in value && 'data' in value
 }
@@ -303,6 +320,54 @@ export const api = {
 
   counselors(options: CounselorsOptions = {}): Promise<Counselor[]> {
     return request<Counselor[]>(`/counselors${queryString(options)}`)
+  },
+
+  adminDashboard(): Promise<RecordValue> {
+    return request<RecordValue>('/admin/dashboard')
+  },
+
+  moderationQueue(status?: string): Promise<RecordValue[]> {
+    return request<RecordValue[]>(`/moderation/queue${queryString({ status })}`)
+  },
+
+  adminUsers(status?: string, role?: string): Promise<RecordValue[]> {
+    return request<RecordValue[]>(`/admin/users${queryString({ status, role })}`)
+  },
+
+  adminVolunteerApplications(status?: string): Promise<RecordValue[]> {
+    return request<RecordValue[]>(`/admin/volunteer-applications${queryString({ status })}`)
+  },
+
+  adminCounselorApplications(status?: string): Promise<RecordValue[]> {
+    return request<RecordValue[]>(`/admin/counselor-applications${queryString({ status })}`)
+  },
+
+  adminReports(): Promise<RecordValue[]> {
+    return request<RecordValue[]>('/moderation/queue')
+  },
+
+  crisisEvents(status?: string): Promise<RecordValue[]> {
+    return request<RecordValue[]>(`/crisis-events${queryString({ status })}`)
+  },
+
+  adminAuditLogs(actorId?: Id, resourceType?: string): Promise<RecordValue[]> {
+    return request<RecordValue[]>(`/admin/audit-logs${queryString({ actorId, resourceType })}`)
+  },
+
+  moderationAction(caseId: Id, input: ModerationActionInput): Promise<RecordValue> {
+    return request<RecordValue>(`/moderation/items/${pathId(caseId)}/actions`, { method: 'POST', body: input })
+  },
+
+  crisisNote(eventId: Id, input: CrisisNoteInput): Promise<RecordValue> {
+    return request<RecordValue>(`/crisis-events/${pathId(eventId)}/notes`, { method: 'POST', body: input })
+  },
+
+  reviewCounselorApplication(applicationId: Id, input: ApplicationReviewInput): Promise<RecordValue> {
+    return request<RecordValue>(`/admin/counselor-applications/${pathId(applicationId)}/actions`, { method: 'POST', body: input })
+  },
+
+  reviewVolunteerApplication(applicationId: Id, input: ApplicationReviewInput): Promise<RecordValue> {
+    return request<RecordValue>(`/admin/volunteer-applications/${pathId(applicationId)}/actions`, { method: 'POST', body: input })
   },
 
   uploadImage(file: File): Promise<FileUpload> {

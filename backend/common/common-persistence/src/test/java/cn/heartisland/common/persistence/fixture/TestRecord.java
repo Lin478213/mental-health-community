@@ -1,6 +1,6 @@
 package cn.heartisland.common.persistence.fixture;
 
-import cn.heartisland.common.persistence.model.AuditableEntity;
+import cn.heartisland.common.persistence.entity.AuditableEntity;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;

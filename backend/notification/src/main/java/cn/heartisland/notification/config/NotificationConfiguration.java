@@ -4,7 +4,7 @@ import cn.heartisland.common.core.trace.TraceContextView;
 import cn.heartisland.common.scheduling.outbox.OutboxEventPublisher;
 import cn.heartisland.notification.service.NotificationService;
 import cn.heartisland.notification.service.NotificationOutboxPublisher;
-import cn.heartisland.notification.web.NotificationController;
+import cn.heartisland.notification.controller.NotificationController;
 import com.baomidou.mybatisplus.core.incrementer.DefaultIdentifierGenerator;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.boot.autoconfigure.AutoConfiguration;

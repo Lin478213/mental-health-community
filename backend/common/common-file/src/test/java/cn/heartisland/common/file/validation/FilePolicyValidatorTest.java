@@ -3,7 +3,7 @@ package cn.heartisland.common.file.validation;
 import cn.heartisland.common.file.FileErrorCode;
 import cn.heartisland.common.file.FileException;
 import cn.heartisland.common.file.config.CommonFileProperties;
-import cn.heartisland.common.file.model.FilePurpose;
+import cn.heartisland.common.file.entity.FilePurpose;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;

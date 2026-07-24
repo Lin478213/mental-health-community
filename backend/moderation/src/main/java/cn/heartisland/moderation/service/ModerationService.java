@@ -13,7 +13,7 @@ import cn.heartisland.common.security.auth.AuthenticatedUser;
 import cn.heartisland.common.security.token.ReauthTokenService;
 import cn.heartisland.common.web.error.BusinessException;
 import cn.heartisland.moderation.ModerationErrorCode;
-import cn.heartisland.user.session.RefreshSessionService;
+import cn.heartisland.user.service.RefreshSessionService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;

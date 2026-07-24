@@ -1,6 +1,6 @@
 package cn.heartisland.user.repository;
 
-import cn.heartisland.user.model.UserAccount;
+import cn.heartisland.user.entity.UserAccount;
 
 import java.util.Optional;
 import java.util.OptionalLong;

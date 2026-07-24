@@ -1,6 +1,6 @@
 package cn.heartisland.common.file.config;
 
-import cn.heartisland.common.file.model.FilePurpose;
+import cn.heartisland.common.file.entity.FilePurpose;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;

@@ -4,8 +4,8 @@ import cn.heartisland.common.core.trace.TraceContextView;
 import cn.heartisland.common.persistence.outbox.OutboxDispatcher;
 import cn.heartisland.common.scheduling.SchedulingErrorCode;
 import cn.heartisland.common.scheduling.config.CommonSchedulingProperties;
-import cn.heartisland.common.scheduling.model.TaskRunContext;
-import cn.heartisland.common.scheduling.model.TaskRunResult;
+import cn.heartisland.common.scheduling.entity.TaskRunContext;
+import cn.heartisland.common.scheduling.entity.TaskRunResult;
 import cn.heartisland.common.scheduling.service.ScheduledTask;
 
 public class OutboxDispatchTask implements ScheduledTask {

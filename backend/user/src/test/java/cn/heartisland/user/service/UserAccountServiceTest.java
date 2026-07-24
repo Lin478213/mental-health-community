@@ -5,10 +5,10 @@ import cn.heartisland.common.security.token.AccessTokenService;
 import cn.heartisland.common.security.token.IssuedAccessToken;
 import cn.heartisland.user.UserErrorCode;
 import cn.heartisland.user.UserException;
-import cn.heartisland.user.model.AccountStatus;
-import cn.heartisland.user.model.UserAccount;
+import cn.heartisland.user.entity.AccountStatus;
+import cn.heartisland.user.entity.UserAccount;
 import cn.heartisland.user.repository.UserRepository;
-import cn.heartisland.user.session.RefreshSessionService;
+import cn.heartisland.user.service.RefreshSessionService;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;

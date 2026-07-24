@@ -1,7 +1,7 @@
 package cn.heartisland.common.file.repository;
 
-import cn.heartisland.common.file.model.FileStatus;
-import cn.heartisland.common.file.model.StoredFile;
+import cn.heartisland.common.file.entity.FileStatus;
+import cn.heartisland.common.file.entity.StoredFile;
 
 import java.time.Instant;
 import java.util.Optional;

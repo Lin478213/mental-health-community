@@ -16,6 +16,7 @@ const composerOpen = ref(false)
 const commentsOpen = ref(false)
 const requestOpen = ref(false)
 const authOpen = ref(false)
+const profileOpen = ref(false)
 const authMode = ref<'login' | 'register'>('login')
 const loading = ref(false)
 const authLoading = ref(false)
@@ -60,6 +61,15 @@ const filteredPosts = computed(() => posts.value.filter((post) => {
   return matchesTopic && (!query || `${post.content} ${(post.topics ?? []).join(' ')}`.toLowerCase().includes(query))
 }))
 const activeConversation = computed(() => conversations.value.find((item) => item.id === activeConversationId.value) ?? null)
+const primaryRole = computed(() => {
+  const roles = currentUser.value?.roles ?? []
+  if (roles.includes('SUPER_ADMIN')) return '超级管理员'
+  if (roles.includes('ADMIN')) return '管理员'
+  if (roles.includes('COUNSELOR')) return '咨询师'
+  if (roles.includes('VOLUNTEER')) return '志愿者'
+  return '社区成员'
+})
+const accountStatus = computed(() => currentUser.value?.status === 'ACTIVE' ? '正常' : (currentUser.value?.status || '未知'))
 
 function displayName(post: Post) { return post.anonymous || !post.authorId ? '匿名倾诉' : `成员 ${post.authorId}` }
 function initials(name: string) { return name.slice(0, 1) }
@@ -71,7 +81,7 @@ function timeLabel(value?: string | null) {
   const minutes = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60000))
   return minutes < 1 ? '刚刚' : minutes < 60 ? `${minutes} 分钟前` : `${Math.floor(minutes / 60)} 小时前`
 }
-function go(page: Page) { activePage.value = page; mobileMenuOpen.value = false; if (page === 'messages') loadConversations() }
+function go(page: Page) { activePage.value = page; mobileMenuOpen.value = false; profileOpen.value = false; if (page === 'messages') loadConversations() }
 function setError(error: unknown) { errorMessage.value = error instanceof Error ? error.message : '暂时无法完成这项操作，请稍后再试。' }
 
 async function loadDashboard() {
@@ -114,11 +124,22 @@ async function selectConversation(conversation: Conversation) {
   try { messages.value = await api.messages(conversation.id) } catch (error) { setError(error) }
 }
 async function submitAuth() {
+  if (authLoading.value) return
+  const email = authForm.value.email.trim().toLowerCase()
+  const password = authForm.value.password
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    setError(new Error('请输入完整有效的邮箱地址，例如 name@example.com。'))
+    return
+  }
+  if (password.length < 8 || password.length > 72) {
+    setError(new Error('密码长度需要在 8 到 72 位之间。'))
+    return
+  }
   authLoading.value = true; errorMessage.value = ''
   try {
     const result: LoginResponse = authMode.value === 'login'
-      ? await api.login({ email: authForm.value.email, password: authForm.value.password })
-      : await (async () => { await api.register({ email: authForm.value.email, password: authForm.value.password, nickname: authForm.value.nickname }); return api.login({ email: authForm.value.email, password: authForm.value.password }) })()
+      ? await api.login({ email, password })
+      : await (async () => { await api.register({ email, password, nickname: authForm.value.nickname.trim() }); return api.login({ email, password }) })()
     currentUser.value = result.user
     authOpen.value = false
     authForm.value = { email: '', password: '', nickname: '' }
@@ -128,7 +149,7 @@ async function submitAuth() {
 }
 async function logout() {
   try { await api.logout() } catch { /* token may already be expired */ }
-  realtime?.dispose(); realtime = null; currentUser.value = null; posts.value = []; notifications.value = []; conversations.value = []; authOpen.value = true
+  realtime?.dispose(); realtime = null; currentUser.value = null; profileOpen.value = false; posts.value = []; notifications.value = []; conversations.value = []; authOpen.value = true
 }
 function connectRealtime() {
   realtime?.dispose()
@@ -188,7 +209,14 @@ onBeforeUnmount(() => realtime?.dispose())
       <div class="sidebar-bottom">
         <button class="nav-item" @click="noticeOpen = !noticeOpen"><el-icon><Bell /></el-icon><span>通知</span><span v-if="unreadCount" class="unread">{{ unreadCount }}</span></button>
         <button class="nav-item" @click="ElMessage.info('收藏内容会在接口接入后集中显示')"><el-icon><FolderOpened /></el-icon><span>我的收藏</span></button>
-        <button v-if="currentUser" class="profile-mini profile-button" @click="logout"><div class="avatar avatar-self">{{ initials(currentUser.nickname) }}</div><div><strong>{{ currentUser.nickname }}</strong><small>退出登录</small></div><el-icon><MoreFilled /></el-icon></button>
+        <div v-if="currentUser" class="profile-area">
+          <div v-if="profileOpen" class="profile-menu" role="dialog" aria-label="账号详情">
+            <div class="profile-menu-head"><div class="avatar avatar-self">{{ initials(currentUser.nickname) }}</div><div><strong>{{ currentUser.nickname }}</strong><span>{{ primaryRole }}</span></div></div>
+            <dl><div><dt>用户 ID</dt><dd>{{ currentUser.id }}</dd></div><div><dt>账号状态</dt><dd>{{ accountStatus }}</dd></div></dl>
+            <button class="profile-logout" @click="logout">退出登录</button>
+          </div>
+          <button class="profile-mini profile-button" aria-haspopup="dialog" :aria-expanded="profileOpen" @click="profileOpen = !profileOpen"><div class="avatar avatar-self">{{ initials(currentUser.nickname) }}</div><div><strong>{{ currentUser.nickname }}</strong><small>{{ primaryRole }}</small></div><el-icon><MoreFilled /></el-icon></button>
+        </div>
       </div>
     </aside>
 
@@ -221,7 +249,7 @@ onBeforeUnmount(() => realtime?.dispose())
     <transition name="fade"><div v-if="published" class="success-toast">已发布。内容如命中敏感规则，将先进入人工复核。</div></transition>
 
     <el-dialog v-model="composerOpen" width="min(560px, calc(100vw - 32px))" :show-close="false"><template #header><div class="dialog-head"><div><p class="eyebrow">安全表达</p><h2>写下此刻</h2></div><button aria-label="关闭" @click="composerOpen = false"><el-icon><Close /></el-icon></button></div></template><el-input v-model="postText" type="textarea" :rows="7" resize="none" maxlength="800" show-word-limit placeholder="想说些什么？你可以选择匿名发布。" /><div class="composer-options"><label>此刻心情</label><button v-for="mood in moods" :key="mood" :class="{ selected: selectedMood === mood }" @click="selectedMood = mood">{{ mood }}</button></div><template #footer><div class="dialog-footer"><span>发布前请避免留下可识别的个人信息。</span><button class="primary-button" :disabled="!postText.trim()" @click="publish">发布</button></div></template></el-dialog>
-    <el-dialog v-model="authOpen" width="min(440px, calc(100vw - 32px))" :close-on-click-modal="false" :show-close="false"><div class="auth-panel"><p class="eyebrow">欢迎来到心岛</p><h2>{{ authMode === 'login' ? '登录你的空间' : '创建一个心岛账号' }}</h2><p class="intro">账号用于保存你的分享、会话和通知。</p><el-form @submit.prevent="submitAuth"><el-input v-if="authMode === 'register'" v-model="authForm.nickname" placeholder="昵称" maxlength="50" /><el-input v-model="authForm.email" type="email" placeholder="邮箱" autocomplete="email" /><el-input v-model="authForm.password" type="password" show-password placeholder="密码（至少 8 位）" autocomplete="current-password" /><button class="primary-button auth-submit" :disabled="authLoading || !authForm.email || !authForm.password" @click="submitAuth"><el-icon v-if="authLoading" class="is-loading"><Loading /></el-icon>{{ authLoading ? '处理中' : authMode === 'login' ? '登录' : '注册并登录' }}</button></el-form><button class="text-button auth-switch" @click="authMode = authMode === 'login' ? 'register' : 'login'">{{ authMode === 'login' ? '还没有账号？注册' : '已有账号？登录' }}</button></div></el-dialog>
+    <el-dialog v-model="authOpen" width="min(440px, calc(100vw - 32px))" :close-on-click-modal="false" :show-close="false"><div class="auth-panel"><p class="eyebrow">欢迎来到心岛</p><h2>{{ authMode === 'login' ? '登录你的空间' : '创建一个心岛账号' }}</h2><p class="intro">账号用于保存你的分享、会话和通知。</p><el-form @submit.prevent="submitAuth"><el-input v-if="authMode === 'register'" v-model="authForm.nickname" placeholder="昵称" maxlength="50" /><el-input v-model="authForm.email" type="email" placeholder="邮箱" autocomplete="email" /><el-input v-model="authForm.password" type="password" show-password placeholder="密码（至少 8 位）" :autocomplete="authMode === 'login' ? 'current-password' : 'new-password'" /><button type="submit" class="primary-button auth-submit" :disabled="authLoading || !authForm.email || !authForm.password"><el-icon v-if="authLoading" class="is-loading"><Loading /></el-icon>{{ authLoading ? '处理中' : authMode === 'login' ? '登录' : '注册并登录' }}</button></el-form><button class="text-button auth-switch" @click="authMode = authMode === 'login' ? 'register' : 'login'">{{ authMode === 'login' ? '还没有账号？注册' : '已有账号？登录' }}</button></div></el-dialog>
     <el-dialog v-model="commentsOpen" width="min(560px, calc(100vw - 32px))" title="回应"><div class="comment-list"><div v-if="!comments.length" class="empty-state">还没有回应。</div><div v-for="comment in comments" :key="comment.id" class="comment-item"><div class="avatar mint">{{ initials(comment.anonymous ? '匿' : `成员 ${comment.authorId}`) }}</div><div><strong>{{ comment.anonymous ? '匿名成员' : `成员 ${comment.authorId}` }}</strong><p>{{ comment.content }}</p><small>{{ timeLabel(comment.publishedAt) }}</small></div></div></div><form class="comment-composer" @submit.prevent="submitComment"><input v-model="commentText" maxlength="5000" placeholder="写下温和的回应" aria-label="回应内容" /><button class="primary-button" :disabled="!commentText.trim()">回应</button></form></el-dialog>
     <el-dialog v-model="requestOpen" width="min(440px, calc(100vw - 32px))" title="私信请求"><div class="request-form"><p class="intro">对方接受后，双方才会建立普通私信会话。</p><div v-if="messageRequests.length" class="request-list"><div v-for="request in messageRequests" :key="request.id" class="request-item"><div><strong>来自成员 {{ request.senderId }}</strong><p>{{ request.greeting }}</p></div><div class="request-actions"><button class="soft-button" @click="acceptRequest(request)">接受</button><button class="text-button" @click="rejectRequest(request)">拒绝</button></div></div></div><el-input v-model="requestRecipientId" inputmode="numeric" placeholder="对方用户 ID" /><el-input v-model="requestGreeting" type="textarea" :rows="4" maxlength="1000" placeholder="先说一句问候" /><button class="primary-button" :disabled="!requestRecipientId || !requestGreeting.trim()" @click="submitRequest">提交请求</button></div></el-dialog>
   </div>

@@ -2,8 +2,8 @@ package cn.heartisland.common.scheduling.outbox;
 
 import cn.heartisland.common.persistence.outbox.OutboxDispatcher;
 import cn.heartisland.common.scheduling.config.CommonSchedulingProperties;
-import cn.heartisland.common.scheduling.model.TaskRunContext;
-import cn.heartisland.common.scheduling.model.TaskRunResult;
+import cn.heartisland.common.scheduling.entity.TaskRunContext;
+import cn.heartisland.common.scheduling.entity.TaskRunResult;
 import cn.heartisland.common.scheduling.service.ScheduledTask;
 
 public class OutboxPublishedCleanupTask implements ScheduledTask {

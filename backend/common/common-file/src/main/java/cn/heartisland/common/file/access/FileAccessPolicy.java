@@ -1,6 +1,6 @@
 package cn.heartisland.common.file.access;
 
-import cn.heartisland.common.file.model.StoredFile;
+import cn.heartisland.common.file.entity.StoredFile;
 
 public interface FileAccessPolicy {
 

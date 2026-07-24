@@ -6,7 +6,7 @@ import cn.heartisland.common.file.service.StoredFileService;
 import cn.heartisland.common.log.audit.TransactionalAuditService;
 import cn.heartisland.common.security.config.CommonSecurityProperties;
 import cn.heartisland.community.service.CommunityService;
-import cn.heartisland.community.web.CommunityController;
+import cn.heartisland.community.controller.CommunityController;
 import com.baomidou.mybatisplus.core.incrementer.DefaultIdentifierGenerator;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.context.annotation.Bean;

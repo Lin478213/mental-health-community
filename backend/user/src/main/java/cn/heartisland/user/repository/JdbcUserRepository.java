@@ -3,8 +3,8 @@ package cn.heartisland.user.repository;
 import cn.heartisland.common.security.token.HeartIslandRoles;
 import cn.heartisland.common.core.trace.TraceContextView;
 import cn.heartisland.common.core.trace.TraceId;
-import cn.heartisland.user.model.AccountStatus;
-import cn.heartisland.user.model.UserAccount;
+import cn.heartisland.user.entity.AccountStatus;
+import cn.heartisland.user.entity.UserAccount;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 

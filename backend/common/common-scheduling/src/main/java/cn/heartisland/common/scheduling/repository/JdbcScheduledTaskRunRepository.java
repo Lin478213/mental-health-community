@@ -1,8 +1,8 @@
 package cn.heartisland.common.scheduling.repository;
 
-import cn.heartisland.common.scheduling.model.TaskRunRecord;
-import cn.heartisland.common.scheduling.model.TaskRunStatus;
-import cn.heartisland.common.scheduling.model.TaskTriggerType;
+import cn.heartisland.common.scheduling.entity.TaskRunRecord;
+import cn.heartisland.common.scheduling.entity.TaskRunStatus;
+import cn.heartisland.common.scheduling.entity.TaskTriggerType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 

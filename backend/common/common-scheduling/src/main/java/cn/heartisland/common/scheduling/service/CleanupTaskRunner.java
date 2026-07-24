@@ -1,7 +1,7 @@
 package cn.heartisland.common.scheduling.service;
 
-import cn.heartisland.common.scheduling.model.TaskRunContext;
-import cn.heartisland.common.scheduling.model.TaskRunResult;
+import cn.heartisland.common.scheduling.entity.TaskRunContext;
+import cn.heartisland.common.scheduling.entity.TaskRunResult;
 
 import java.time.Clock;
 import java.time.Duration;

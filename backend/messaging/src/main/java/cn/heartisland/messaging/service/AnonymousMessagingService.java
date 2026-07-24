@@ -9,7 +9,7 @@ import cn.heartisland.common.log.audit.AuditResult;
 import cn.heartisland.common.log.audit.TransactionalAuditService;
 import cn.heartisland.common.security.auth.AuthenticatedUser;
 import cn.heartisland.common.security.config.CommonSecurityProperties;
-import cn.heartisland.common.scheduling.model.CleanupResult;
+import cn.heartisland.common.scheduling.entity.CleanupResult;
 import cn.heartisland.common.web.error.BusinessException;
 import cn.heartisland.messaging.MessagingErrorCode;
 import org.springframework.dao.DuplicateKeyException;
