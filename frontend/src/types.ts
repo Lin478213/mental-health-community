@@ -197,3 +197,75 @@ export interface RealtimeMessageFrame {
   body: string
   data?: unknown
 }
+
+export interface AssessmentOption {
+  value: number
+  label: string
+}
+
+export interface AssessmentQuestion {
+  code: string
+  position: number
+  text: string
+  riskSensitive: boolean
+}
+
+export interface AssessmentScale {
+  code: string
+  version: string
+  scoringVersion: string
+  name: string
+  description: string
+  recallPeriod: string
+  estimatedMinutes: number
+  source: string
+  higherIsBetter: boolean
+  questions: AssessmentQuestion[]
+  options: AssessmentOption[]
+}
+
+export interface AssessmentInterpretation {
+  summary: string
+  disclaimer: string
+  suggestions: string[]
+  seekProfessionalHelpWhen: string[]
+}
+
+export interface AssessmentResult {
+  id: string
+  scaleCode: string
+  scaleVersion: string
+  scoringVersion: string
+  answers: Record<string, number>
+  rawScore: number
+  standardizedScore: number | null
+  severityCode: string
+  severityLabel: string
+  riskLevel: 'NONE' | 'HIGH'
+  riskMessage: string | null
+  interpretationStatus: 'PENDING' | 'INTERPRETING' | 'READY' | 'FALLBACK' | 'FAILED'
+  interpretation: AssessmentInterpretation | null
+  interpretationModel: string | null
+  promptVersion: string | null
+  completedAt: string
+}
+
+export interface AssessmentResultSummary {
+  id: string
+  scaleCode: string
+  scaleVersion: string
+  scoringVersion: string
+  rawScore: number
+  standardizedScore: number | null
+  severityCode: string
+  severityLabel: string
+  riskLevel: 'NONE' | 'HIGH'
+  interpretationStatus: 'PENDING' | 'INTERPRETING' | 'READY' | 'FALLBACK' | 'FAILED'
+  completedAt: string
+}
+
+export interface AssessmentSubmissionInput {
+  scaleCode: string
+  scaleVersion: string
+  answers: Record<string, number>
+}

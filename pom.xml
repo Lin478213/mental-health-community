@@ -36,6 +36,7 @@
         <module>backend/counseling</module>
         <module>backend/notification</module>
         <module>backend/admin</module>
+        <module>backend/assessment</module>
     </modules>
 
     <!--

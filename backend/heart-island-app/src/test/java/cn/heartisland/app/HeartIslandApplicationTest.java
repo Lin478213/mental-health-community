@@ -321,7 +321,9 @@ class HeartIslandApplicationTest {
                 "20260723171000",
                 "20260723172000",
                 "20260723173000",
-                "20260723180000"
+                "20260723180000",
+                "20260724100000",
+                "20260724101000"
         );
 
         var outboxColumns = jdbcTemplate.queryForList(
@@ -606,6 +608,90 @@ class HeartIslandApplicationTest {
                 .matches("[0-9a-f]{32}")
                 .isNotEqualTo("00000000000000000000000000000000")
         );
+    }
+
+    @Test
+    void assessmentApiScoresLocallyFallsBackSafelyAndEnforcesOwnership() throws Exception {
+        String ownerEmail = "assessment-owner-" + UUID.randomUUID() + "@example.com";
+        String outsiderEmail = "assessment-outsider-" + UUID.randomUUID() + "@example.com";
+        registerAndGetId(ownerEmail, "AssessmentPass123!", "测评用户");
+        registerAndGetId(outsiderEmail, "AssessmentPass123!", "其他用户");
+        String ownerToken = accessToken(login(ownerEmail, "AssessmentPass123!"));
+        String outsiderToken = accessToken(login(outsiderEmail, "AssessmentPass123!"));
+        String request = json(Map.of(
+                "scaleCode", "PHQ9",
+                "scaleVersion", "1.0-zh-CN",
+                "answers", Map.of(
+                        "PHQ9_Q1", 0, "PHQ9_Q2", 0, "PHQ9_Q3", 0,
+                        "PHQ9_Q4", 0, "PHQ9_Q5", 0, "PHQ9_Q6", 0,
+                        "PHQ9_Q7", 0, "PHQ9_Q8", 0, "PHQ9_Q9", 1)));
+        String idempotencyKey = UUID.randomUUID().toString();
+
+        HttpResponse<String> submitted = apiRequestWithIdempotency(
+                "POST", "/assessments/submissions", request, ownerToken, idempotencyKey);
+
+        assertThat(submitted.statusCode()).withFailMessage(submitted.body()).isEqualTo(200);
+        JsonNode result = body(submitted).at("/data");
+        long resultId = result.path("id").asLong();
+        assertThat(result.path("rawScore").asInt()).isEqualTo(1);
+        assertThat(result.path("riskLevel").asText()).isEqualTo("HIGH");
+        assertThat(result.path("interpretationStatus").asText()).isEqualTo("PENDING");
+        assertThat(result.path("interpretation").isNull()).isTrue();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT OCTET_LENGTH(answers_ciphertext) FROM assessment_submission WHERE id = ?",
+                Integer.class, resultId)).isGreaterThan(32);
+
+        JsonNode interpreted = awaitAssessmentResult(resultId, ownerToken, "FALLBACK");
+        assertThat(interpreted.at("/interpretation/disclaimer").asText()).contains("不能替代");
+
+        JsonNode historyItem = java.util.stream.StreamSupport.stream(
+                        body(apiRequest("GET", "/assessments/results", null, ownerToken, null, null))
+                                .at("/data").spliterator(), false)
+                .filter(item -> item.path("id").asLong() == resultId)
+                .findFirst().orElseThrow();
+        assertThat(historyItem.has("answers")).isFalse();
+        assertThat(historyItem.has("interpretation")).isFalse();
+
+        HttpResponse<String> replay = apiRequestWithIdempotency(
+                "POST", "/assessments/submissions", request, ownerToken, idempotencyKey);
+        assertThat(replay.statusCode()).isEqualTo(200);
+        assertThat(body(replay).at("/data/id").asLong()).isEqualTo(resultId);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM assessment_ai_call WHERE submission_id = ?",
+                Integer.class, resultId)).isEqualTo(1);
+        assertThat(apiRequest("GET", "/assessments/results/" + resultId,
+                null, outsiderToken, null, null).statusCode()).isEqualTo(404);
+        assertThat(apiRequest("POST", "/assessments/results/" + resultId + "/interpretation",
+                null, outsiderToken, null, null).statusCode()).isEqualTo(404);
+        assertThat(apiRequest("DELETE", "/assessments/results/" + resultId,
+                null, outsiderToken, null, null).statusCode()).isEqualTo(404);
+
+        String changedRequest = json(Map.of(
+                "scaleCode", "PHQ9", "scaleVersion", "1.0-zh-CN",
+                "answers", Map.of(
+                        "PHQ9_Q1", 1, "PHQ9_Q2", 0, "PHQ9_Q3", 0,
+                        "PHQ9_Q4", 0, "PHQ9_Q5", 0, "PHQ9_Q6", 0,
+                        "PHQ9_Q7", 0, "PHQ9_Q8", 0, "PHQ9_Q9", 1)));
+        assertThat(apiRequestWithIdempotency("POST", "/assessments/submissions", changedRequest,
+                ownerToken, idempotencyKey).statusCode()).isEqualTo(409);
+
+        assertThat(apiRequest("DELETE", "/assessments/results/" + resultId,
+                null, ownerToken, null, null).statusCode()).isEqualTo(204);
+        assertThat(apiRequestWithIdempotency("POST", "/assessments/submissions", request,
+                ownerToken, idempotencyKey).statusCode()).isEqualTo(409);
+    }
+
+    private JsonNode awaitAssessmentResult(long resultId, String accessToken, String expectedStatus) throws Exception {
+        JsonNode latest = null;
+        for (int attempt = 0; attempt < 50; attempt++) {
+            HttpResponse<String> response = apiRequest("GET", "/assessments/results/" + resultId,
+                    null, accessToken, null, null);
+            assertThat(response.statusCode()).isEqualTo(200);
+            latest = body(response).at("/data");
+            if (expectedStatus.equals(latest.path("interpretationStatus").asText())) return latest;
+            Thread.sleep(50);
+        }
+        throw new AssertionError("assessment interpretation did not reach " + expectedStatus + "; latest=" + latest);
     }
 
     @Test

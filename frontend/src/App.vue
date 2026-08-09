@@ -2,12 +2,13 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   Bell, ChatDotRound, Close, Compass, Connection, EditPen, FolderOpened,
-  Headset, House, Loading, Message, MoreFilled, Plus, Search, StarFilled,
+  Headset, House, Loading, Message, MoreFilled, Plus, Search, StarFilled, DataAnalysis,
 } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { api, createRealtimeClient, type Counselor, type Conversation, type LoginResponse, type Notification, type Post, type User } from './api'
+import AssessmentWorkspace from './AssessmentWorkspace.vue'
 
-type Page = 'home' | 'community' | 'counselors' | 'messages'
+type Page = 'home' | 'community' | 'assessments' | 'counselors' | 'messages'
 const activePage = ref<Page>('home')
 const activeConversationId = ref<string | null>(null)
 const mobileMenuOpen = ref(false)
@@ -48,6 +49,7 @@ let realtime: ReturnType<typeof createRealtimeClient> | null = null
 const tabs: { key: Page; label: string; icon: typeof House }[] = [
   { key: 'home', label: '首页', icon: House },
   { key: 'community', label: '倾诉广场', icon: Compass },
+  { key: 'assessments', label: '心理测评', icon: DataAnalysis },
   { key: 'counselors', label: '咨询师', icon: Headset },
   { key: 'messages', label: '消息', icon: ChatDotRound },
 ]
@@ -149,7 +151,7 @@ async function submitAuth() {
 }
 async function logout() {
   try { await api.logout() } catch { /* token may already be expired */ }
-  realtime?.dispose(); realtime = null; currentUser.value = null; profileOpen.value = false; posts.value = []; notifications.value = []; conversations.value = []; authOpen.value = true
+  realtime?.dispose(); realtime = null; currentUser.value = null; activePage.value = 'home'; profileOpen.value = false; posts.value = []; notifications.value = []; conversations.value = []; authOpen.value = true
 }
 function connectRealtime() {
   realtime?.dispose()
@@ -240,7 +242,9 @@ onBeforeUnmount(() => realtime?.dispose())
 
       <section v-else-if="activePage === 'counselors'" class="page counselors-page"><div class="page-title-row"><div><p class="eyebrow">专业支持</p><h1>找到合适的咨询师</h1><p class="intro">查看认证信息、擅长领域和真实可预约时间。</p></div></div><div v-if="!counselors.length" class="empty-state">暂时没有可展示的咨询师资料。</div><div v-else class="counselor-layout"><article class="counselor-feature"><img src="/images/counselor-feature.jpg" alt="认证咨询师" /><div><p class="eyebrow">认证咨询师</p><h2>{{ counselors[0].displayName || '认证咨询师' }}</h2><p>{{ counselors[0].introduction || '资料正在完善中。' }}</p><div class="rating"><el-icon><StarFilled /></el-icon> {{ counselors[0].ratingAvg || '待评价' }}</div><button class="primary-button" @click="ElMessage.info('请先选择咨询师的可预约时间')">查看可预约时间</button></div></article><div class="specialty-panel"><h2>按议题筛选</h2><button v-for="specialty in ['焦虑与压力', '关系与沟通', '自我成长', '情绪低落']" :key="specialty" @click="ElMessage.info(`筛选：${specialty}`)">{{ specialty }}</button><hr /><p>每次咨询均为独立的文字会话。平台不提供医疗诊断或紧急救援。</p></div></div></section>
 
-      <section v-else class="page messages-page"><div class="page-title-row"><div><p class="eyebrow">会话管理</p><h1>消息</h1><p class="intro">普通私信需经对方同意后建立会话。匿名会话仅显示双方别名。</p></div></div><div class="message-layout"><div class="conversation-list"><div v-if="!conversations.length" class="empty-state">暂无会话</div><button v-for="conversation in conversations" :key="conversation.id" class="conversation" :class="{ active: activeConversationId === conversation.id }" @click="selectConversation(conversation)"><div class="avatar mint">{{ initials(conversation.otherUserId ? `成员 ${conversation.otherUserId}` : '匿') }}</div><div><strong>{{ conversation.otherUserId ? `成员 ${conversation.otherUserId}` : '匿名会话' }}</strong><p>会话状态：{{ conversation.status }}</p></div><time>{{ timeLabel(conversation.lastMessageAt) }}</time></button></div><div v-if="activeConversation" class="message-panel"><div class="message-history"><div v-for="message in messages" :key="message.id" class="message-line" :class="{ own: String(message.senderId) === String(currentUser?.id) }"><span>{{ message.body || message.content }}</span><small>{{ timeLabel(message.sentAt) }}</small></div><div v-if="!messages.length" class="empty-state">从一句真诚的问候开始。</div></div><form class="message-composer" @submit.prevent="sendMessage"><input v-model="messageText" maxlength="5000" placeholder="写下想说的话" aria-label="消息内容" /><button class="primary-button" :disabled="!messageText.trim()" aria-label="发送消息"><el-icon><Message /></el-icon>发送</button></form></div><div v-else class="message-placeholder"><el-icon><Message /></el-icon><h2>选择一个会话</h2><p>在这里继续一段被尊重的交流。</p></div></div></section>
+      <AssessmentWorkspace v-else-if="activePage === 'assessments'" />
+
+      <section v-else-if="activePage === 'messages'" class="page messages-page"><div class="page-title-row"><div><p class="eyebrow">会话管理</p><h1>消息</h1><p class="intro">普通私信需经对方同意后建立会话。匿名会话仅显示双方别名。</p></div></div><div class="message-layout"><div class="conversation-list"><div v-if="!conversations.length" class="empty-state">暂无会话</div><button v-for="conversation in conversations" :key="conversation.id" class="conversation" :class="{ active: activeConversationId === conversation.id }" @click="selectConversation(conversation)"><div class="avatar mint">{{ initials(conversation.otherUserId ? `成员 ${conversation.otherUserId}` : '匿') }}</div><div><strong>{{ conversation.otherUserId ? `成员 ${conversation.otherUserId}` : '匿名会话' }}</strong><p>会话状态：{{ conversation.status }}</p></div><time>{{ timeLabel(conversation.lastMessageAt) }}</time></button></div><div v-if="activeConversation" class="message-panel"><div class="message-history"><div v-for="message in messages" :key="message.id" class="message-line" :class="{ own: String(message.senderId) === String(currentUser?.id) }"><span>{{ message.body || message.content }}</span><small>{{ timeLabel(message.sentAt) }}</small></div><div v-if="!messages.length" class="empty-state">从一句真诚的问候开始。</div></div><form class="message-composer" @submit.prevent="sendMessage"><input v-model="messageText" maxlength="5000" placeholder="写下想说的话" aria-label="消息内容" /><button class="primary-button" :disabled="!messageText.trim()" aria-label="发送消息"><el-icon><Message /></el-icon>发送</button></form></div><div v-else class="message-placeholder"><el-icon><Message /></el-icon><h2>选择一个会话</h2><p>在这里继续一段被尊重的交流。</p></div></div></section>
       </div></Transition>
       <button v-if="activePage === 'messages'" class="request-fab" @click="requestOpen = true"><el-icon><Plus /></el-icon>发起私信请求</button>
     </main>

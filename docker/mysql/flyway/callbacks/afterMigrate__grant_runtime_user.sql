@@ -9,6 +9,20 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON `${app_database}`.anonymous_message TO '
 GRANT SELECT, INSERT, UPDATE, DELETE ON `${app_database}`.anonymous_participant TO '${app_user}'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE ON `${app_database}`.app_user TO '${app_user}'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE ON `${app_database}`.appointment TO '${app_user}'@'%';
+-- Revoke table-level grants explicitly: reducing a later GRANT does not remove
+-- privileges left by an earlier callback revision.
+REVOKE IF EXISTS UPDATE, DELETE ON `${app_database}`.assessment_ai_call FROM '${app_user}'@'%';
+REVOKE IF EXISTS INSERT, UPDATE, DELETE ON `${app_database}`.assessment_option FROM '${app_user}'@'%';
+REVOKE IF EXISTS INSERT, UPDATE, DELETE ON `${app_database}`.assessment_question FROM '${app_user}'@'%';
+REVOKE IF EXISTS INSERT, UPDATE, DELETE ON `${app_database}`.assessment_scale FROM '${app_user}'@'%';
+REVOKE IF EXISTS INSERT, UPDATE, DELETE ON `${app_database}`.assessment_scale_version FROM '${app_user}'@'%';
+REVOKE IF EXISTS DELETE ON `${app_database}`.assessment_submission FROM '${app_user}'@'%';
+GRANT SELECT, INSERT ON `${app_database}`.assessment_ai_call TO '${app_user}'@'%';
+GRANT SELECT ON `${app_database}`.assessment_option TO '${app_user}'@'%';
+GRANT SELECT ON `${app_database}`.assessment_question TO '${app_user}'@'%';
+GRANT SELECT ON `${app_database}`.assessment_scale TO '${app_user}'@'%';
+GRANT SELECT ON `${app_database}`.assessment_scale_version TO '${app_user}'@'%';
+GRANT SELECT, INSERT, UPDATE ON `${app_database}`.assessment_submission TO '${app_user}'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE ON `${app_database}`.comment TO '${app_user}'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE ON `${app_database}`.consultation_message TO '${app_user}'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE ON `${app_database}`.consultation_record TO '${app_user}'@'%';

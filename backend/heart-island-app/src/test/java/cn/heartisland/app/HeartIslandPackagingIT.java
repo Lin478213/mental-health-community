@@ -35,6 +35,7 @@ class HeartIslandPackagingIT {
             assertThat(appJar.getEntry("BOOT-INF/lib/counseling-0.1.0-SNAPSHOT.jar")).isNotNull();
             assertThat(appJar.getEntry("BOOT-INF/lib/notification-0.1.0-SNAPSHOT.jar")).isNotNull();
             assertThat(appJar.getEntry("BOOT-INF/lib/admin-0.1.0-SNAPSHOT.jar")).isNotNull();
+            assertThat(appJar.getEntry("BOOT-INF/lib/assessment-0.1.0-SNAPSHOT.jar")).isNotNull();
 
             assertThat(nestedJarEntries(appJar, "BOOT-INF/lib/common-persistence-0.1.0-SNAPSHOT.jar")).contains(
                     "META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports",
@@ -68,6 +69,11 @@ class HeartIslandPackagingIT {
             assertThat(nestedJarEntries(appJar, "BOOT-INF/lib/notification-0.1.0-SNAPSHOT.jar")).contains(
                     "META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports",
                     "db/migration/V20260723180000__notification_create_tables.sql"
+            );
+            assertThat(nestedJarEntries(appJar, "BOOT-INF/lib/assessment-0.1.0-SNAPSHOT.jar")).contains(
+                    "META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports",
+                    "db/migration/V20260724100000__assessment_create_tables.sql",
+                    "db/migration/V20260724101000__assessment_add_interpreting_status.sql"
             );
         }
     }

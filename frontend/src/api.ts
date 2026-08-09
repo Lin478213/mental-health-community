@@ -24,6 +24,10 @@ import type {
   RequestsOptions,
   User,
   UserProfile,
+  AssessmentResult,
+  AssessmentResultSummary,
+  AssessmentScale,
+  AssessmentSubmissionInput,
 } from './types'
 
 export type * from './types'
@@ -320,6 +324,38 @@ export const api = {
 
   counselors(options: CounselorsOptions = {}): Promise<Counselor[]> {
     return request<Counselor[]>(`/counselors${queryString(options)}`)
+  },
+
+  assessmentScales(): Promise<AssessmentScale[]> {
+    return request<AssessmentScale[]>('/assessments/scales')
+  },
+
+  assessmentScale(code: string): Promise<AssessmentScale> {
+    return request<AssessmentScale>(`/assessments/scales/${encodeURIComponent(code)}`)
+  },
+
+  submitAssessment(input: AssessmentSubmissionInput, idempotencyKey: string = crypto.randomUUID()): Promise<AssessmentResult> {
+    return request<AssessmentResult>('/assessments/submissions', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: input,
+    })
+  },
+
+  assessmentResults(limit = 20): Promise<AssessmentResultSummary[]> {
+    return request<AssessmentResultSummary[]>(`/assessments/results${queryString({ limit })}`)
+  },
+
+  assessmentResult(resultId: Id): Promise<AssessmentResult> {
+    return request<AssessmentResult>(`/assessments/results/${pathId(resultId)}`)
+  },
+
+  retryAssessmentInterpretation(resultId: Id): Promise<AssessmentResult> {
+    return request<AssessmentResult>(`/assessments/results/${pathId(resultId)}/interpretation`, { method: 'POST' })
+  },
+
+  deleteAssessmentResult(resultId: Id): Promise<void> {
+    return request<void>(`/assessments/results/${pathId(resultId)}`, { method: 'DELETE' })
   },
 
   adminDashboard(): Promise<RecordValue> {

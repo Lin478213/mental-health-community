@@ -7,6 +7,9 @@ logs/
 .omo/
 frontend/node_modules/
 frontend/dist/
+docker/secrets/*
+!docker/secrets/*.empty
+frontend/.vite-*.log
 
 ### IntelliJ IDEA ###
 *.iml
